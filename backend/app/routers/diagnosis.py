@@ -144,16 +144,27 @@ async def analyze_photo(
                     recommendation="Пожалуйста, загрузите фото вашего питомца.",
                     should_visit_vet=False,
                 )
-            diag_id = await _save_diagnosis(telegram_id=x_telegram_id, dtype="photo", condition=resp.condition, severity=resp.severity)
+            diag_id = await _save_diagnosis(
+                telegram_id=x_telegram_id, dtype="photo",
+                condition=resp.condition, confidence=resp.confidence, severity=resp.severity,
+                result_json={
+                    "condition": resp.condition,
+                    "confidence": resp.confidence,
+                    "severity": resp.severity,
+                    "description": resp.description,
+                    "recommendation": resp.recommendation,
+                },
+            )
             resp.diagnosis_id = diag_id
             return resp
 
         # Handle healthy animal photos
         if result.get("condition") in ("здоров", "healthy"):
+            confidence = float(result.get("confidence", 0.9))
             if language == "en":
                 resp = PhotoDiagnosisResponse(
                     condition="healthy",
-                    confidence=float(result.get("confidence", 0.9)),
+                    confidence=confidence,
                     severity="low",
                     description="The animal in the photo appears healthy, no visible problems detected.",
                     recommendation="If something concerns you, try uploading a close-up photo of the problem area.",
@@ -162,13 +173,23 @@ async def analyze_photo(
             else:
                 resp = PhotoDiagnosisResponse(
                     condition="здоров",
-                    confidence=float(result.get("confidence", 0.9)),
+                    confidence=confidence,
                     severity="низкая",
                     description="На фото животное выглядит здоровым, видимых проблем не обнаружено.",
                     recommendation="Если вас что-то беспокоит, попробуйте загрузить фото проблемного участка крупным планом.",
                     should_visit_vet=False,
                 )
-            diag_id = await _save_diagnosis(telegram_id=x_telegram_id, dtype="photo", condition=resp.condition, confidence=float(result.get("confidence", 0.9)), severity=resp.severity)
+            diag_id = await _save_diagnosis(
+                telegram_id=x_telegram_id, dtype="photo",
+                condition=resp.condition, confidence=confidence, severity=resp.severity,
+                result_json={
+                    "condition": resp.condition,
+                    "confidence": confidence,
+                    "severity": resp.severity,
+                    "description": resp.description,
+                    "recommendation": resp.recommendation,
+                },
+            )
             resp.diagnosis_id = diag_id
             return resp
 
