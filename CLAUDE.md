@@ -21,8 +21,9 @@ Features: photo analysis (skin/eyes/ears + УЗИ/рентген/МРТ), lab re
 ## Tech Stack
 - **Backend:** Python 3.12 + FastAPI + SQLAlchemy (async) + SQLite
 - **Frontend:** React 18 + Vite + Tailwind CSS + @twa-dev/sdk (Telegram Mini App)
-- **AI Chat:** Groq (Llama 3.3 70B) → Claude Sonnet fallback при 429
-- **AI Vision:** Groq (Llama 4 Scout) → Claude Vision fallback при 429
+- **AI Chat:** Groq (`openai/gpt-oss-120b`) → Claude Sonnet 5.5 (`claude-sonnet-5-5`) fallback при ЛЮБОЙ ошибке Groq (cooldown 5–10 мин)
+- **AI Vision (фото/анализы):** Claude Sonnet 5.5 основной → Groq (`qwen/qwen3.8-27b`) запасной; порядок задаёт `VISION_PRIMARY` (claude|groq). Qwen на тестах ставил неверные диагнозы, поэтому основной — Claude
+- **Модели устаревают:** Groq удалил llama-модели, Claude Sonnet 4 снят 15.06.2026 → с авг по дек 2026 AI лежал, а `/health` отдавал 200. Проверять `/api/v1/chat/debug` и `/api/v1/users/admin/errors`
 - **i18n:** Auto-detect from Telegram language_code (ru/en)
 
 ## Hosting
@@ -63,7 +64,7 @@ Routers (/api/v1/*)  →  Services  →  ML/Claude  →  DB Models
 
 - **Config** (`app/config.py`): Pydantic settings from `.env`, `@lru_cache` singleton via `get_settings()`
 - **Routers** (`app/routers/`): API endpoints — `user.py`, `diagnosis.py`, `chat.py`, `health.py`
-- **Services** (`app/services/hf_service.py`): Groq + Claude fallback — `get_chat_response()`, `analyze_photo()`, `interpret_lab_results_image()`. Автоматическое переключение Groq→Claude при rate limit (429). Трекинг провайдера в `last_provider`.
+- **Services** (`app/services/hf_service.py`): Groq + Claude fallback — `get_chat_response()`, `analyze_photo()`, `interpret_lab_results_image()`. Переключение на другого провайдера при любой ошибке; Claude-ответ читается по text-блокам (thinking-блоки, refusal). Тесты: `backend/tests/test_ai_fallback.py`. Трекинг провайдера в `last_provider`.
 - **Services** (`app/services/claude_service.py`): Прямой Claude API wrapper (не используется в основном потоке)
 - **Services** (`app/services/usage_limiter.py`): Лимит запросов на пользователя (10/день), трекинг провайдера (groq/claude)
 - **ML** (`app/ml/`): `photo_classifier.py` (EfficientNet-B4 заглушка), `ocr_service.py` (PaddleOCR/Tesseract заглушка)
@@ -90,9 +91,9 @@ JSON columns for flexible data: `result_json`, `messages_json`.
 ## Implementation Status
 
 ### Работает
-- Chat (Groq Llama 70B + Claude Sonnet fallback) — ветеринарный чат с русскими метками (низкая/средняя/высокая/экстренная)
-- Photo diagnosis (Groq Llama Scout + Claude Vision fallback) — анализ фото с конкретным диагнозом
-- Lab results OCR (Groq Vision + Claude Vision fallback) — расшифровка анализов из фото/PDF
+- Chat (Groq gpt-oss-120b + Claude Sonnet 5.5 fallback) — ветеринарный чат с русскими метками (низкая/средняя/высокая/экстренная)
+- Photo diagnosis (Claude Sonnet 5.5 + Groq qwen fallback) — анализ фото с конкретным диагнозом
+- Lab results OCR (Claude Sonnet 5.5 + Groq qwen fallback) — расшифровка анализов из фото/PDF
 - Usage limiter (10 запросов/день) с трекингом провайдера
 - Admin stats endpoint (/api/v1/users/admin/stats)
 - DB operations (user auth, diagnosis save, usage logging)
