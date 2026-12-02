@@ -18,12 +18,16 @@ class Settings(BaseSettings):
 
     # Groq API
     GROQ_API_KEY: str = ""
-    GROQ_CHAT_MODEL: str = "llama-3.3-70b-versatile"
-    GROQ_VISION_MODEL: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+    GROQ_CHAT_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_VISION_MODEL: str = "qwen/qwen3.8-27b"
 
     # Claude API (fallback when Groq rate-limited)
     CLAUDE_API_KEY: str = ""
-    CLAUDE_MODEL: str = "claude-sonnet-4-20250514"
+    CLAUDE_MODEL: str = "claude-sonnet-5-5"
+
+    # Which provider analyses photos / lab results first: "claude" (more
+    # accurate diagnoses) or "groq" (free). The other one is the fallback.
+    VISION_PRIMARY: str = "claude"
 
     # Admin (loaded from env — never hardcode the secret in source)
     ADMIN_KEY: str = ""

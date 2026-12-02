@@ -10,7 +10,7 @@ azure-cosmos>=4.7.0
 
 # AI / ML
 groq>=1.0.0
-anthropic>=0.40.0
+anthropic==2.16.0
 huggingface-hub>=0.25.0
 
 # PDF processing

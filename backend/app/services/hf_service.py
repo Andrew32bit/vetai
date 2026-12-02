@@ -1,9 +1,11 @@
 """
 Groq API integration for veterinary chat and photo/lab analysis.
-Models: Llama 3.3 70B (chat), Llama 4 Scout (vision).
-Fallback: Claude API when Groq rate-limited (429).
+Models are configured in app/config.py (GROQ_CHAT_MODEL, GROQ_VISION_MODEL).
+Fallback: Claude (CLAUDE_MODEL) on ANY Groq failure — rate limit, removed
+model (404), outage. After a failure Groq is skipped for a cooldown period.
 """
 
+import asyncio
 import base64
 import json
 import re
@@ -20,9 +22,25 @@ class AllProvidersDownError(Exception):
     """Raised when both Groq and Claude are unavailable."""
     pass
 
-# Track Groq rate limit state to avoid repeated failed calls
+# Track Groq failure state to avoid repeated failed calls
 _groq_chat_limited_until: float = 0
 _groq_vision_limited_until: float = 0
+
+GROQ_RATE_LIMIT_COOLDOWN = 300  # 429: Groq usually recovers within minutes
+GROQ_ERROR_COOLDOWN = 600       # other failures (removed model, outage)
+# Groq errors that will not succeed on retry (bad request, auth, missing model, too large)
+_NON_RETRYABLE_STATUS = {400, 401, 403, 404, 413, 422}
+
+CLAUDE_MAX_TOKENS = 8000  # adaptive thinking shares this budget with the answer
+_CLAUDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+class ClaudeRefusalError(Exception):
+    """Claude declined the request (stop_reason == "refusal")."""
+
+
+def _is_rate_limit(e: Exception) -> bool:
+    return getattr(e, "status_code", None) == 429 or "429" in str(e) or "rate_limit" in str(e).lower()
 
 # Track which provider served the last request (for usage logging)
 last_provider: str = "groq"
@@ -56,20 +74,38 @@ def _get_claude_client():
     return anthropic.AsyncAnthropic(api_key=settings.CLAUDE_API_KEY)
 
 
+async def _claude_text(effort: str, **kwargs) -> str:
+    """Call Claude and return the concatenated text blocks of the answer.
+
+    The response may start with `thinking` blocks (adaptive thinking), so we
+    never read content[0] blindly. Server-side fallback re-runs a declined
+    request on another model; a final refusal raises ClaudeRefusalError.
+    """
+    settings = get_settings()
+    client = _get_claude_client()
+    response = await client.beta.messages.create(
+        model=settings.CLAUDE_MODEL,
+        max_tokens=CLAUDE_MAX_TOKENS,
+        output_config={"effort": effort},
+        betas=[_CLAUDE_FALLBACK_BETA],
+        fallbacks="default",
+        **kwargs,
+    )
+    if response.stop_reason == "refusal":
+        category = getattr(response.stop_details, "category", None)
+        raise ClaudeRefusalError(f"Claude declined the request (category={category})")
+    text = "".join(b.text for b in response.content if b.type == "text").strip()
+    if not text:
+        raise RuntimeError(f"Claude returned no text (stop_reason={response.stop_reason})")
+    return text
+
+
 async def _claude_chat_fallback(
     messages: list[dict],
     system_prompt: str,
 ) -> str:
-    """Fallback to Claude API when Groq is rate-limited."""
-    settings = get_settings()
-    client = _get_claude_client()
-    response = await client.messages.create(
-        model=settings.CLAUDE_MODEL,
-        max_tokens=1024,
-        system=system_prompt,
-        messages=messages,
-    )
-    return response.content[0].text
+    """Chat via Claude (used when Groq fails)."""
+    return await _claude_text("low", system=system_prompt, messages=messages)
 
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
@@ -95,15 +131,11 @@ async def _claude_vision_fallback(
     b64_image: str,
     content_type: str,
     prompt: str,
-    max_tokens: int = 1024,
 ) -> str:
-    """Fallback to Claude Vision API when Groq vision is rate-limited."""
+    """Image analysis via Claude Vision (used when Groq vision fails)."""
     content_type = _normalize_content_type(content_type)
-    settings = get_settings()
-    client = _get_claude_client()
-    response = await client.messages.create(
-        model=settings.CLAUDE_MODEL,
-        max_tokens=max_tokens,
+    return await _claude_text(
+        "medium",
         messages=[
             {
                 "role": "user",
@@ -121,22 +153,43 @@ async def _claude_vision_fallback(
             }
         ],
     )
-    return response.content[0].text
+
+
+def _groq_failed(e: Exception, feature: str) -> float:
+    """Log/alert a Groq failure and return the cooldown (seconds) before retrying Groq."""
+    if _is_rate_limit(e):
+        logger.warning(f"Groq {feature} rate-limited, switching to Claude for {GROQ_RATE_LIMIT_COOLDOWN}s")
+        send_alert(error_type="groq_rate_limit", error_message=f"Groq {feature} лимит исчерпан, переключение на Claude", feature=feature)
+        return GROQ_RATE_LIMIT_COOLDOWN
+    logger.error(f"Groq {feature} failed, switching to Claude for {GROQ_ERROR_COOLDOWN}s: {e}")
+    send_alert(error_type="groq_error", error_message=f"Groq {feature} ошибка, переключение на Claude: {e}", feature=feature)
+    return GROQ_ERROR_COOLDOWN
+
+
+async def _chat_via_claude(messages: list[dict], system_prompt: str) -> str:
+    global last_provider
+    try:
+        reply = await _claude_chat_fallback(messages, system_prompt)
+        last_provider = "claude"
+        return reply
+    except Exception as claude_err:
+        logger.error(f"Claude chat failed: {claude_err}")
+        send_alert(error_type="all_providers_down", error_message=f"Groq и Claude оба недоступны: {claude_err}", feature="chat")
+        raise AllProvidersDownError("Все AI-провайдеры временно недоступны") from claude_err
 
 
 async def get_chat_response(
     messages: list[dict],
     system_prompt: str,
 ) -> str:
-    """Send messages to Groq, fallback to Claude on rate limit."""
+    """Send messages to Groq, fall back to Claude on any Groq failure."""
     global _groq_chat_limited_until, last_provider
     settings = get_settings()
 
-    # If Groq is known to be rate-limited, go straight to Claude
+    # Groq failed recently — go straight to Claude
     if time.time() < _groq_chat_limited_until:
-        logger.info("Groq chat rate-limited, using Claude fallback")
-        last_provider = "claude"
-        return await _claude_chat_fallback(messages, system_prompt)
+        logger.info("Groq chat in cooldown, using Claude")
+        return await _chat_via_claude(messages, system_prompt)
 
     try:
         client = _get_client()
@@ -147,21 +200,14 @@ async def get_chat_response(
             max_tokens=1024,
             temperature=0.7,
         )
+        reply = response.choices[0].message.content
+        if not reply or not reply.strip():
+            raise RuntimeError("Groq chat returned an empty reply")
         last_provider = "groq"
-        return response.choices[0].message.content
+        return reply
     except Exception as e:
-        if "429" in str(e) or "rate_limit" in str(e).lower():
-            _groq_chat_limited_until = time.time() + 300
-            logger.warning("Groq chat rate-limited, switching to Claude for 5 min")
-            send_alert(error_type="groq_rate_limit", error_message="Groq chat лимит исчерпан, переключение на Claude", feature="chat")
-            try:
-                last_provider = "claude"
-                return await _claude_chat_fallback(messages, system_prompt)
-            except Exception as claude_err:
-                logger.error(f"Claude fallback also failed: {claude_err}")
-                send_alert(error_type="all_providers_down", error_message=f"Groq и Claude оба недоступны: {claude_err}", feature="chat")
-                raise AllProvidersDownError("Все AI-провайдеры временно недоступны")
-        raise
+        _groq_chat_limited_until = time.time() + _groq_failed(e, "chat")
+        return await _chat_via_claude(messages, system_prompt)
 
 
 def _photo_prompt(pet_species: str, complaint: str | None = None, language: str = "ru") -> str:
@@ -404,13 +450,7 @@ async def _translate_result_to_en(result: dict) -> dict:
         prompt = f"""Translate this veterinary diagnosis JSON from Russian to English. Keep the JSON structure exactly the same, only translate the text values. Return ONLY valid JSON, no markdown.
 
 {json.dumps(result, ensure_ascii=False)}"""
-        client = _get_claude_client()
-        response = await client.messages.create(
-            model=settings.CLAUDE_MODEL,
-            max_tokens=1024,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        translated_text = response.content[0].text
+        translated_text = await _claude_text("low", messages=[{"role": "user", "content": prompt}])
         logger.info(f"Claude translation: {translated_text[:100]}")
         translated = _parse_json_response(translated_text)
         if translated:
@@ -488,35 +528,26 @@ def _compress_image(image_bytes: bytes, content_type: str, max_bytes: int = MAX_
         return image_bytes, content_type
 
 
-async def analyze_photo(
-    image_bytes: bytes,
-    pet_species: str,
-    content_type: str = "image/jpeg",
-    complaint: str | None = None,
-    language: str = "ru",
-) -> dict:
-    """Analyze pet photo: Groq vision → Claude vision fallback."""
-    global _groq_vision_limited_until, last_provider
-    settings = get_settings()
+async def _groq_vision(
+    b64_image: str,
+    content_type: str,
+    prompt: str,
+    max_tokens: int,
+    feature: str,
+) -> str:
+    """Run a vision prompt on Groq; raise on failure.
 
-    # Compress large images
-    image_bytes, content_type = _compress_image(image_bytes, content_type)
-    b64_image = base64.b64encode(image_bytes).decode("utf-8")
-    prompt = _photo_prompt(pet_species, complaint, language=language)
-    logger.info(f"Photo prompt language={language!r}, prompt starts with: {prompt[:80]!r}")
-
-    # If Groq vision is rate-limited, go straight to Claude
+    Transient errors are retried (3 attempts); non-retryable ones (404 removed
+    model, 400, 413…) and rate limits fail fast and put Groq vision into
+    cooldown, during which this raises immediately.
+    """
+    global _groq_vision_limited_until
     if time.time() < _groq_vision_limited_until:
-        logger.info("Groq vision rate-limited, using Claude vision fallback")
-        raw_text = await _claude_vision_fallback(b64_image, content_type, prompt)
-        last_provider = "claude"
-        return await _parse_vision_result(raw_text, language=language)
+        raise RuntimeError("Groq vision in cooldown after a recent failure")
 
-    # Try Groq vision
+    settings = get_settings()
     data_uri = f"data:{content_type};base64,{b64_image}"
-    raw_text = None
-    use_claude = False
-
+    last_error: Exception | None = None
     for attempt in range(3):
         try:
             client = _get_client()
@@ -531,31 +562,76 @@ async def analyze_photo(
                         ],
                     }
                 ],
-                max_tokens=1024,
+                max_tokens=max_tokens,
             )
             raw_text = response.choices[0].message.content
-            last_provider = "groq"
-            break
+            if raw_text and raw_text.strip():
+                return raw_text
+            last_error = RuntimeError("Groq vision returned an empty reply")
         except Exception as e:
-            if "429" in str(e) or "rate_limit" in str(e).lower():
-                _groq_vision_limited_until = time.time() + 300
-                logger.warning("Groq vision rate-limited, switching to Claude vision for 5 min")
-                use_claude = True
+            last_error = e
+            if _is_rate_limit(e) or getattr(e, "status_code", None) in _NON_RETRYABLE_STATUS:
                 break
-            logger.warning(f"Vision API attempt {attempt+1}/3 failed: {e}")
-            if attempt < 2:
-                time.sleep(2)
+        logger.warning(f"Groq vision ({feature}) attempt {attempt+1}/3 failed: {last_error}")
+        if attempt < 2:
+            await asyncio.sleep(2)
+    _groq_vision_limited_until = time.time() + _groq_failed(last_error, feature)
+    raise last_error
 
-    # Fallback to Claude vision
-    if use_claude or raw_text is None:
+
+async def _vision_with_fallback(
+    b64_image: str,
+    content_type: str,
+    prompt: str,
+    max_tokens: int,
+    feature: str,
+) -> str:
+    """Run a vision prompt on the primary provider (settings.VISION_PRIMARY),
+    falling back to the other one on any failure."""
+    global last_provider
+
+    async def claude() -> str:
         try:
-            raw_text = await _claude_vision_fallback(b64_image, content_type, prompt)
-            last_provider = "claude"
-        except Exception as claude_err:
-            logger.error(f"Claude vision fallback also failed: {claude_err}")
-            send_alert(error_type="all_providers_down", error_message=f"Groq и Claude vision оба недоступны: {claude_err}", feature="photo")
-            raise AllProvidersDownError("Все AI-провайдеры временно недоступны")
+            return await _claude_vision_fallback(b64_image, content_type, prompt)
+        except Exception as e:
+            logger.error(f"Claude vision ({feature}) failed: {e}")
+            send_alert(error_type="claude_error", error_message=f"Claude vision ошибка ({feature}): {e}", feature=feature)
+            raise
 
+    async def groq() -> str:
+        return await _groq_vision(b64_image, content_type, prompt, max_tokens, feature)
+
+    providers = [("claude", claude), ("groq", groq)]
+    if get_settings().VISION_PRIMARY == "groq":
+        providers.reverse()
+
+    errors = []
+    for name, call in providers:
+        try:
+            raw_text = await call()
+            last_provider = name
+            return raw_text
+        except Exception as e:
+            errors.append(f"{name}: {e}")
+    send_alert(error_type="all_providers_down", error_message=f"Groq и Claude vision оба недоступны ({feature}): {'; '.join(errors)}", feature=feature)
+    raise AllProvidersDownError("Все AI-провайдеры временно недоступны")
+
+
+async def analyze_photo(
+    image_bytes: bytes,
+    pet_species: str,
+    content_type: str = "image/jpeg",
+    complaint: str | None = None,
+    language: str = "ru",
+) -> dict:
+    """Analyze pet photo: Groq vision → Claude vision fallback."""
+    # Compress large images
+    image_bytes, content_type = _compress_image(image_bytes, content_type)
+    b64_image = base64.b64encode(image_bytes).decode("utf-8")
+    prompt = _photo_prompt(pet_species, complaint, language=language)
+    logger.info(f"Photo prompt language={language!r}, prompt starts with: {prompt[:80]!r}")
+
+    raw_text = await _vision_with_fallback(b64_image, content_type, prompt, max_tokens=1024, feature="photo")
     return await _parse_vision_result(raw_text, language=language)
 
 
@@ -566,9 +642,6 @@ async def interpret_lab_results_image(
     language: str = "ru",
 ) -> dict:
     """Read lab results from image: Groq vision → Claude vision fallback."""
-    global _groq_vision_limited_until, last_provider
-    settings = get_settings()
-
     # Compress large images — phone photos of lab printouts often exceed
     # Claude's 5MB request limit (413 request_too_large).
     image_bytes, content_type = _compress_image(image_bytes, content_type)
@@ -599,57 +672,7 @@ Respond STRICTLY in English. Respond in JSON format:
 {{"extracted_text": "распознанный текст", "parsed_values": {{"показатель": "значение (норма: X-Y)", ...}}, "anomalies": ["отклонение 1", ...], "diagnosis": "предполагаемый диагноз", "summary": "развёрнутое заключение с рекомендацией обратиться к ветеринару"}}"""
         fallback = {"extracted_text": "", "parsed_values": {}, "anomalies": [], "summary": "Не удалось распознать анализы. Попробуйте загрузить более чёткое фото."}
 
-    # If Groq vision is rate-limited, go straight to Claude
-    if time.time() < _groq_vision_limited_until:
-        logger.info("Groq vision rate-limited, using Claude vision for lab results")
-        raw_text = await _claude_vision_fallback(b64_image, content_type, prompt, max_tokens=2048)
-        last_provider = "claude"
-        return _parse_json_response(raw_text) or {"extracted_text": raw_text, "parsed_values": {}, "anomalies": [], "summary": raw_text}
-
-    # Try Groq vision
-    data_uri = f"data:{content_type};base64,{b64_image}"
-    raw_text = None
-    use_claude = False
-
-    for attempt in range(3):
-        try:
-            client = _get_client()
-            response = client.chat.completions.create(
-                model=settings.GROQ_VISION_MODEL,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "image_url", "image_url": {"url": data_uri}},
-                            {"type": "text", "text": prompt},
-                        ],
-                    }
-                ],
-                max_tokens=2048,
-            )
-            raw_text = response.choices[0].message.content
-            last_provider = "groq"
-            break
-        except Exception as e:
-            if "429" in str(e) or "rate_limit" in str(e).lower():
-                _groq_vision_limited_until = time.time() + 300
-                logger.warning("Groq vision rate-limited, switching to Claude vision for 5 min")
-                use_claude = True
-                break
-            logger.warning(f"Vision API attempt {attempt+1}/3 failed: {e}")
-            if attempt < 2:
-                time.sleep(2)
-
-    # Fallback to Claude vision
-    if use_claude or raw_text is None:
-        try:
-            raw_text = await _claude_vision_fallback(b64_image, content_type, prompt, max_tokens=2048)
-            last_provider = "claude"
-        except Exception as e:
-            logger.error(f"Claude vision fallback failed: {e}")
-            send_alert(error_type="all_providers_down", error_message=f"Groq и Claude vision оба недоступны (lab): {e}", feature="lab")
-            raise AllProvidersDownError("Все AI-провайдеры временно недоступны")
-
+    raw_text = await _vision_with_fallback(b64_image, content_type, prompt, max_tokens=2048, feature="lab")
     parsed = _parse_json_response(raw_text)
     if parsed:
         return parsed
