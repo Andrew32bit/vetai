@@ -39,6 +39,14 @@ jobs:
           npm run build
           cp dist/index.html dist/404.html
 
+      - name: Publish site verification file for IndexNow
+        env:
+          INDEXNOW_KEY: ${{ secrets.VETAI_INDEXNOW_KEY }}
+        run: |
+          if [[ "$INDEXNOW_KEY" =~ ^[a-zA-Z0-9-]{8,128}$ ]]; then
+            printf '%s' "$INDEXNOW_KEY" > "frontend/dist/$INDEXNOW_KEY.txt"
+          fi
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
