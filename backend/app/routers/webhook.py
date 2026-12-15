@@ -9,7 +9,7 @@ import secrets
 from app.telegram_auth import webhook_secret
 from fastapi import APIRouter, Request, HTTPException
 from app.config import get_settings
-from app.services.alerting import send_user_message
+from app.services.alerting import MINIAPP_URL
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -155,26 +155,24 @@ async def telegram_webhook(request: Request):
             if user_id:
                 await _store_pending_source(user_id, source)
                 logger.info(f"Captured source '{source}' for {user_id} via /start")
-        welcome = WELCOME_RU if language == "ru" else WELCOME_EN
-        send_user_message(chat_id, welcome, language)
-        logger.info(f"Sent /start welcome to {chat_id} ({user.get('first_name', '?')})")
-
-    # Handle /help command
+        reply = WELCOME_RU if language == "ru" else WELCOME_EN
     elif text.startswith("/help"):
-        help_text = HELP_RU if language == "ru" else HELP_EN
-        send_user_message(chat_id, help_text, language)
-        logger.info(f"Sent /help to {chat_id}")
-
-    # Handle /settings command
+        reply = HELP_RU if language == "ru" else HELP_EN
     elif text.startswith("/settings"):
-        settings_text = SETTINGS_RU if language == "ru" else SETTINGS_EN
-        send_user_message(chat_id, settings_text, language)
-        logger.info(f"Sent /settings to {chat_id}")
-
-    # Fallback for any other text message
+        reply = SETTINGS_RU if language == "ru" else SETTINGS_EN
     elif text:
-        fallback = FALLBACK_RU if language == "ru" else FALLBACK_EN
-        send_user_message(chat_id, fallback, language)
-        logger.info(f"Sent fallback to {chat_id}")
+        reply = FALLBACK_RU if language == "ru" else FALLBACK_EN
+    else:
+        return {"ok": True}
 
-    return {"ok": True}
+    # Telegram can execute a Bot API method from the webhook response.
+    # This avoids a second, blocking outbound call on each incoming command.
+    return {
+        "method": "sendMessage",
+        "chat_id": chat_id,
+        "text": reply,
+        "reply_markup": {"inline_keyboard": [[{
+            "text": "Открыть VetAI" if language == "ru" else "Open VetAI",
+            "web_app": {"url": MINIAPP_URL},
+        }]]},
+    }

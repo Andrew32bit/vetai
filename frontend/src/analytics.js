@@ -71,10 +71,10 @@ export function track(event, props = {}) {
   }
 }
 
-/** The user's personal invite link (bot captures the referral before Mini App launch). */
+/** The user's personal invite link (Telegram includes the referral in signed launch data). */
 export function inviteLink() {
   const tid = getTelegramId();
-  if (tid) return `https://t.me/${BOT_USERNAME}?start=ref_${tid}`;
+  if (tid) return `https://t.me/${BOT_USERNAME}?startapp=ref_${tid}`;
   return `https://t.me/${BOT_USERNAME}`;
 }
 

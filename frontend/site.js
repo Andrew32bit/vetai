@@ -1,5 +1,5 @@
 const origin = "https://andrew32bit.github.io/vetai/";
-const bot = "https://t.me/vetai_app_bot?start=src_";
+const bot = "https://t.me/vetai_app_bot?startapp=src_";
 const guides = [
   {
     slug: "analizy", tag: "lab", label: "Анализы",
@@ -86,7 +86,7 @@ function content(page, base) {
     <p class="note">ИИ может ошибаться. Обсудите результат с ветеринаром. Если питомцу нужна срочная помощь, сразу обратитесь в клинику.</p>
     <h2>${page.slug ? "Читайте также" : "С чего начать"}</h2><nav>${links}</nav>
     ${page.slug ? "" : `<section class="faq"><h2>Частые вопросы</h2>
-      <details><summary>Как открыть приложение?</summary><p>Перейдите по кнопке в Telegram, нажмите «Старт», затем «Открыть VetAI». Выберите кошку или собаку. Имя, породу и город можно пропустить.</p></details>
+      <details><summary>Как открыть приложение?</summary><p>Нажмите «Открыть VetAI в Telegram» и подтвердите запуск. Выберите кошку или собаку. Имя, породу и город можно пропустить.</p></details>
       <details><summary>Кто отвечает в чате?</summary><p>Ответы формирует искусственный интеллект. Он помогает собрать наблюдения и объяснить термины. Для диагноза и назначения лечения нужен ветеринар.</p></details>
       <details><summary>Какие данные отправлять?</summary><p>Уберите с бланка контакты и личные данные. Запросы передаются провайдерам ИИ для обработки. Текст чата и результаты проверок сохраняются в сервисе.</p></details>
       </section>`}</main>

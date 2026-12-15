@@ -172,10 +172,10 @@ const translations = {
     inviteCountLabel: "Invited so far:",
     trustCheckedSuffix: "pet health checks",
     shareResult: "Share result",
-    inviteShareText: "🐾 Free AI vet in Telegram: check your pet's health by photo, lab results or symptoms in 30 seconds",
+    inviteShareText: "🐾 Free AI vet in Telegram: check your pet's health by photo, lab results or symptoms",
     shareResultSuffix: "Checked with VetAI — a free AI vet 🐾",
     activationTitle: "Check your pet right now 🐾",
-    activationDesc: "Take a photo of skin, eyes or ears — VetAI gives a preliminary assessment in 30 seconds. Free.",
+    activationDesc: "Take a photo of skin, eyes or ears — VetAI gives a preliminary assessment. Free.",
     activationCta: "Check by photo",
     onboardingSkip: "Skip",
 

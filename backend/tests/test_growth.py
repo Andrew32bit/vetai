@@ -66,7 +66,6 @@ def signed(uid, start=None, age=0):
 
 @patch("app.routers.user.send_new_user_alert", new=lambda **kwargs: None)
 @patch("app.routers.user.send_welcome_message", new=lambda *args: None)
-@patch("app.routers.webhook.send_user_message", new=lambda *args: True)
 def test_referral_and_analytics_flow():
     c = _make_client()
 
@@ -123,7 +122,9 @@ def test_referral_and_analytics_flow():
     assert f["events"].get("app_open", 0) >= 1
 
     update = {"message": {"chat": {"type": "private", "id": 300}, "from": {"id": 300}, "text": "/start ref_100"}}
-    assert c.post("/webhook", json=update, headers={"X-Telegram-Bot-Api-Secret-Token": webhook_secret()}).is_success
+    reply = c.post("/webhook", json=update, headers={"X-Telegram-Bot-Api-Secret-Token": webhook_secret()}).json()
+    assert reply["method"] == "sendMessage" and reply["chat_id"] == 300
+    assert reply["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"].startswith("https://andrew32bit.github.io/vetai/")
     c.headers[h] = signed(300)
     body = {"telegram_id": 300, "first_name": "Inv", "ref": 200}
     assert c.post("/api/v1/users/auth", json=body).json()["referred"]

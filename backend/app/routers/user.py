@@ -4,7 +4,7 @@ User management: auth via Telegram initData, registration, pet profiles, subscri
 
 from datetime import datetime, date
 from app.telegram_auth import telegram_id, telegram_launch
-from fastapi import Depends, APIRouter, Header, HTTPException
+from fastapi import BackgroundTasks, Depends, APIRouter, Header, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from sqlalchemy import select, func, text
@@ -47,7 +47,7 @@ class RegisterRequest(BaseModel):
 # --- Endpoints ---
 
 @router.post("/auth", response_model=dict)
-async def auth_user(data: AuthRequest, launch: dict = Depends(telegram_launch)):
+async def auth_user(data: AuthRequest, tasks: BackgroundTasks, launch: dict = Depends(telegram_launch)):
     """
     Authenticate user from Telegram Mini App.
     Creates new user or updates existing one.
@@ -146,17 +146,15 @@ async def auth_user(data: AuthRequest, launch: dict = Depends(telegram_launch)):
             # Count total users for alert
             total = (await session.execute(select(func.count(User.id)))).scalar() or 0
 
-            # Alert admin about new user
-            try:
-                send_new_user_alert(
-                    first_name=data.first_name or "—",
-                    username=data.username,
-                    city=None,
-                    language=data.language_code,
-                    total_users=total,
-                )
-            except Exception:
-                pass
+            # Slow Telegram calls must not hold up the signup response.
+            tasks.add_task(
+                send_new_user_alert,
+                first_name=data.first_name or "—",
+                username=data.username,
+                city=None,
+                language=data.language_code,
+                total_users=total,
+            )
 
             # Referral: credit the inviter (viral loop). Best-effort, never blocks signup.
             referred = False
@@ -176,7 +174,7 @@ async def auth_user(data: AuthRequest, launch: dict = Depends(telegram_launch)):
 
 
 @router.post("/register", response_model=dict)
-async def register_user(data: RegisterRequest, uid: int = Depends(telegram_id)):
+async def register_user(data: RegisterRequest, tasks: BackgroundTasks, uid: int = Depends(telegram_id)):
     """
     Complete onboarding: add pet + city for existing user.
     Called after /auth returns is_new=true.
@@ -214,11 +212,7 @@ async def register_user(data: RegisterRequest, uid: int = Depends(telegram_id)):
         lang = user.language_code or "ru"
         message = "Welcome to VetAI!" if not lang.startswith("ru") else "Добро пожаловать в VetAI!"
 
-        # Send welcome message via Telegram
-        try:
-            send_welcome_message(data.telegram_id, lang)
-        except Exception:
-            pass
+        tasks.add_task(send_welcome_message, data.telegram_id, lang)
 
         return {
             "ok": True,
