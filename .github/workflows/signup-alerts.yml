@@ -16,7 +16,7 @@ concurrency:
 jobs:
   deliver:
     if: github.repository == 'Andrew32bit/vetai' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 3
     steps:
       - name: Deliver pending notifications
@@ -54,7 +54,10 @@ jobs:
                       return json.load(res)
               except Exception as exc:
                   # An exception may contain a Telegram URL including the token.
-                  sys.exit(f'Request failed: {type(exc).__name__} {getattr(exc, "code", "")}')
+                  reason = getattr(exc, 'reason', exc)
+                  step = url.rsplit('/', 1)[-1]
+                  sys.exit(f'Request failed: {step} {type(reason).__name__} '
+                           f'code={getattr(exc, "code", None)} errno={getattr(reason,"errno",None)}')
 
           def telegram(method, **params):
               response = post('https://api.telegram.org/bot' + token + '/' + method, params)
