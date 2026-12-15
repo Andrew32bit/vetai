@@ -119,9 +119,16 @@ FALLBACK_EN = (
 async def telegram_webhook(request: Request):
     """Handle incoming Telegram updates."""
     expected = webhook_secret()
-    received = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-    if not expected or not secrets.compare_digest(received.encode(), expected.encode()):
+    received = request.headers.get("X-Telegram-Bot-Api-Secret-Token")
+    verified = bool(expected and received and secrets.compare_digest(received.encode(), expected.encode()))
+    if not verified and (
+        not expected or received is not None or getattr(request.app.state, "webhook_registered", False)
+    ):
         raise HTTPException(403, "Forbidden")
+    if not verified:
+        # Legacy Telegram registration: return public help inline only.
+        # Never access the DB or call the bot API for an unsigned request.
+        return await _legacy_help(request)
     try:
         data = await request.json()
     except Exception:
@@ -165,6 +172,31 @@ async def telegram_webhook(request: Request):
     else:
         return {"ok": True}
 
+    return _inline_reply(chat_id, reply, language)
+
+
+async def _legacy_help(request: Request):
+    try:
+        data = await request.json()
+        if type(data.get("update_id")) is int and "text" not in data.get("message", {}):
+            return {"ok": True}
+        message = data["message"]
+        chat = message["chat"]
+        if chat["type"] != "private" or type(chat["id"]) is not int:
+            return {"ok": True}
+        command = message["text"].split()[0].split("@")[0]
+        language = "ru" if message.get("from", {}).get("language_code", "ru").startswith("ru") else "en"
+        ru, en = {
+            "/start": (WELCOME_RU, WELCOME_EN),
+            "/help": (HELP_RU, HELP_EN),
+            "/settings": (SETTINGS_RU, SETTINGS_EN),
+        }.get(command, (FALLBACK_RU, FALLBACK_EN))
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        raise HTTPException(403, "Forbidden") from None
+    return _inline_reply(chat["id"], ru if language == "ru" else en, language)
+
+
+def _inline_reply(chat_id: int, reply: str, language: str):
     # Telegram can execute a Bot API method from the webhook response.
     # This avoids a second, blocking outbound call on each incoming command.
     return {

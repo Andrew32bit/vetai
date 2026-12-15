@@ -80,6 +80,7 @@ async def _ensure_webhook():
     import asyncio
     while not await asyncio.to_thread(_register_webhook):
         await asyncio.sleep(60)
+    app.state.webhook_registered = True
 
 
 def _register_webhook():

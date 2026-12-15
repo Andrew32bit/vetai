@@ -122,6 +122,12 @@ def test_referral_and_analytics_flow():
     assert f["events"].get("app_open", 0) >= 1
 
     update = {"message": {"chat": {"type": "private", "id": 300}, "from": {"id": 300}, "text": "/start ref_100"}}
+    with patch.object(webhook, "_store_pending_source") as store_source:
+        assert c.post("/webhook", json=update).json()["method"] == "sendMessage"
+        assert c.post("/webhook", json=update, headers={"X-Telegram-Bot-Api-Secret-Token":"wrong"}).status_code == 403
+        c.app.state.webhook_registered = True
+        assert c.post("/webhook", json=update).status_code == 403
+        store_source.assert_not_called()
     reply = c.post("/webhook", json=update, headers={"X-Telegram-Bot-Api-Secret-Token": webhook_secret()}).json()
     assert reply["method"] == "sendMessage" and reply["chat_id"] == 300
     assert reply["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"].startswith("https://andrew32bit.github.io/vetai/")
