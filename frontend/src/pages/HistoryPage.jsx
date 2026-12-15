@@ -1,8 +1,8 @@
+import { apiFetch } from "../api";
 import { useState, useEffect } from "react";
 import { Camera, FileText, MessageCircle, Clock } from "lucide-react";
 import { t } from "../i18n";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 const typeIcons = {
   photo: Camera,
@@ -22,8 +22,8 @@ export default function HistoryPage() {
   };
 
   useEffect(() => {
-    const telegramId = localStorage.getItem("vetai_telegram_id") || "12345";
-    fetch(`${API_URL}/api/v1/diagnosis/history`, {
+    const telegramId = localStorage.getItem("vetai_telegram_id");
+    apiFetch("diagnosis/history", {
       headers: { "x-telegram-id": telegramId },
     })
       .then((r) => r.json())

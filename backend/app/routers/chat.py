@@ -6,7 +6,8 @@ Collects symptoms → generates preliminary assessment → recommends clinic if 
 import json
 import logging
 import re
-from fastapi import APIRouter, Header, HTTPException
+from app.telegram_auth import telegram_id
+from fastapi import Depends, APIRouter, Header, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from sqlalchemy import select
@@ -228,13 +229,13 @@ def _get_clinic_recommendation(urgency: str, city: str | None, language: str = "
 @router.post("/message", response_model=ChatResponse)
 async def send_message(
     request: ChatRequest,
-    x_telegram_id: int = Header(...),
+    x_telegram_id: int = Depends(telegram_id),
 ):
     """Send message to symptom chat via HuggingFace LLM."""
     if not await check_limit(x_telegram_id):
         remaining = await get_remaining(x_telegram_id)
         language = request.language or "ru"
-        msg = "Daily limit of 3 requests reached. Try again tomorrow." if language == "en" else "Лимит 3 запроса в день исчерпан. Попробуйте завтра."
+        msg = "Daily limit reached. Try again tomorrow." if language == "en" else "Дневной лимит исчерпан. Попробуйте завтра."
         raise HTTPException(
             status_code=429,
             detail={
@@ -308,18 +309,7 @@ async def send_message(
     except AllProvidersDownError:
         logger.error("All AI providers are down")
         await log_error_to_db("all_providers_down", "Groq и Claude оба недоступны", feature="chat", telegram_id=x_telegram_id)
-        error_msg = (
-            "We're experiencing high demand right now! We're scaling up our servers. Please try again in 5-10 minutes — we're on it!"
-            if language == "en"
-            else "Сейчас очень много пользователей! Мы срочно масштабируем серверы. Попробуйте через 5-10 минут — мы уже работаем над этим."
-        )
-        return ChatResponse(
-            reply=error_msg,
-            follow_up_questions=[],
-            preliminary_assessment=None,
-            urgency=None,
-            clinic_recommendation=None,
-        )
+        raise HTTPException(503, "Сервис ИИ временно недоступен") from None
     except Exception as e:
         import traceback
         error_detail = traceback.format_exc()
@@ -331,18 +321,7 @@ async def send_message(
             user_telegram_id=x_telegram_id,
             feature="chat",
         )
-        error_msg = (
-            "Sorry, an error occurred while processing the request. Please try again."
-            if language == "en"
-            else "Извините, произошла ошибка при обработке запроса. Попробуйте ещё раз."
-        )
-        return ChatResponse(
-            reply=error_msg,
-            follow_up_questions=[],
-            preliminary_assessment=None,
-            urgency=None,
-            clinic_recommendation=None,
-        )
+        raise HTTPException(502, "Не удалось обработать запрос") from None
 
 
 class FeedbackRequest(BaseModel):
@@ -353,7 +332,7 @@ class FeedbackRequest(BaseModel):
 @router.post("/feedback")
 async def submit_chat_feedback(
     request: FeedbackRequest,
-    x_telegram_id: int = Header(...),
+    x_telegram_id: int = Depends(telegram_id),
 ):
     """Save like/dislike for a chat response."""
     if request.reaction not in ("like", "dislike"):
@@ -381,8 +360,11 @@ async def submit_chat_feedback(
 
 
 @router.get("/debug")
-async def debug_check():
+async def debug_check(admin_key: str = Header("")):
     """Temporary debug endpoint to diagnose prod issues."""
+    from app.config import verify_admin_key
+    if not verify_admin_key(admin_key):
+        raise HTTPException(403, "Forbidden")
     import os
     results = {}
 
@@ -411,9 +393,9 @@ async def debug_check():
         resp = client.chat.completions.create(
             model=settings.GROQ_CHAT_MODEL,
             messages=[{"role": "user", "content": "hi"}],
-            max_tokens=10,
+            max_tokens=256,
         )
-        results["groq_call"] = "ok: " + resp.choices[0].message.content[:50]
+        results["groq_call"] = "ok" if (resp.choices[0].message.content or "").strip() else "empty"
     except Exception as e:
         results["groq_call"] = str(e)[:200]
 

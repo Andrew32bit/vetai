@@ -1,7 +1,7 @@
 """
 Usage limiter for beta free tier.
 Tracks daily usage per user in SQLite via async SQLAlchemy.
-Beta limit: 3 requests/day total (all features combined).
+Beta limit: 10 requests/day total (all features combined).
 """
 
 from datetime import date, datetime

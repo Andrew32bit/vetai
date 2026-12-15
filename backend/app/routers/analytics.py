@@ -10,7 +10,8 @@ import json
 import logging
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Header, HTTPException
+from app.telegram_auth import telegram_id
+from fastapi import Depends, APIRouter, Header, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select, func
 
@@ -50,7 +51,7 @@ class EventIn(BaseModel):
 
 
 @router.post("/events")
-async def track_event(ev: EventIn):
+async def track_event(ev: EventIn, uid: int = Depends(telegram_id)):
     """Ingest a single product-analytics event. Fire-and-forget from the client."""
     if ev.event not in ALLOWED_EVENTS:
         # Unknown event — accept but do not store, to avoid cardinality blowups.
@@ -66,7 +67,7 @@ async def track_event(ev: EventIn):
     try:
         async with async_session() as session:
             session.add(AnalyticsEvent(
-                telegram_id=ev.telegram_id,
+                telegram_id=uid,
                 event=ev.event,
                 props=props_str,
                 session_id=(ev.session_id or "")[:40] or None,
@@ -96,9 +97,11 @@ async def funnel(admin_key: str = Header(...), days: int = 7):
     if not verify_admin_key(admin_key):
         raise HTTPException(status_code=403, detail="Forbidden")
 
+    if not 1 <= days <= 3650:
+        raise HTTPException(422, "Неверный период")
     today = date.today()
     today_iso = today.isoformat()
-    week_ago = (today - timedelta(days=7)).isoformat()
+    week_ago = (today - timedelta(days=6)).isoformat()
 
     async with async_session() as session:
         # --- DAU / WAU (from real usage, the strongest activity signal) ---
@@ -117,7 +120,7 @@ async def funnel(admin_key: str = Header(...), days: int = 7):
         )).scalar() or 0
 
         # --- Activation: of users created in the window, how many ever made a request ---
-        window_start = (today - timedelta(days=days)).isoformat()
+        window_start = (today - timedelta(days=days - 1)).isoformat()
         cohort = (await session.execute(
             select(func.count(User.id)).where(func.date(User.created_at) >= window_start)
         )).scalar() or 0

@@ -1,10 +1,13 @@
-import React from "react";
-import ReactDOM from "react-dom/client";
-import App from "./App";
-import "./index.css";
+import WebApp from "@twa-dev/sdk";
 
-ReactDOM.createRoot(document.getElementById("root")).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+// The public HTML stays usable without JavaScript. Only a Telegram launch
+// loads React and starts authentication. The API validates the full signature.
+if (WebApp.initData) {
+  WebApp.ready();
+  WebApp.expand();
+  const root = document.getElementById("root");
+  root.textContent = "Открываем VetAI…";
+  import("./mount").then(({ mount }) => mount(root)).catch(() => {
+    root.textContent = "Не удалось открыть VetAI. Перезапустите приложение в Telegram.";
+  });
+}

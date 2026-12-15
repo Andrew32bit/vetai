@@ -1,3 +1,4 @@
+import { apiFetch } from "./api";
 /**
  * Product analytics + Telegram-native sharing/referral helpers.
  *
@@ -11,9 +12,7 @@
 import WebApp from "@twa-dev/sdk";
 import { t } from "./i18n";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const BOT_USERNAME = "vetai_app_bot";
-const MINIAPP_URL = "https://andrew32bit.github.io/vetai/";
 
 // One session id per app launch — lets us measure sessions & session length.
 function makeSessionId() {
@@ -56,7 +55,7 @@ export function track(event, props = {}) {
     if (event === "ai_success") {
       try { localStorage.setItem("vetai_has_used", "1"); } catch {}
     }
-    fetch(`${API_URL}/api/v1/analytics/events`, {
+    apiFetch("analytics/events", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       keepalive: true,
@@ -72,10 +71,10 @@ export function track(event, props = {}) {
   }
 }
 
-/** The user's personal invite link (opens the Mini App with their ref param). */
+/** The user's personal invite link (bot captures the referral before Mini App launch). */
 export function inviteLink() {
   const tid = getTelegramId();
-  if (tid) return `https://t.me/${BOT_USERNAME}?startapp=ref_${tid}`;
+  if (tid) return `https://t.me/${BOT_USERNAME}?start=ref_${tid}`;
   return `https://t.me/${BOT_USERNAME}`;
 }
 

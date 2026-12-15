@@ -3,7 +3,8 @@ User management: auth via Telegram initData, registration, pet profiles, subscri
 """
 
 from datetime import datetime, date
-from fastapi import APIRouter, Header, HTTPException
+from app.telegram_auth import telegram_id, telegram_launch
+from fastapi import Depends, APIRouter, Header, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from sqlalchemy import select, func, text
@@ -46,11 +47,18 @@ class RegisterRequest(BaseModel):
 # --- Endpoints ---
 
 @router.post("/auth", response_model=dict)
-async def auth_user(data: AuthRequest):
+async def auth_user(data: AuthRequest, launch: dict = Depends(telegram_launch)):
     """
     Authenticate user from Telegram Mini App.
     Creates new user or updates existing one.
     """
+    signed = launch["user"]
+    if data.telegram_id != signed["id"]:
+        raise HTTPException(403, "Пользователь Telegram не совпадает")
+    data = AuthRequest(
+        **{key: signed.get(key) for key in ("first_name", "last_name", "username", "language_code", "is_premium")},
+        telegram_id=signed["id"], platform=data.platform, start_param=launch["start_param"],
+    )
     async with async_session() as session:
         result = await session.execute(
             select(User)
@@ -113,7 +121,8 @@ async def auth_user(data: AuthRequest):
                         select(PendingAttribution).where(PendingAttribution.telegram_id == data.telegram_id)
                     )).scalar_one_or_none()
                     if pend and pend.source:
-                        source = pend.source
+                        data.start_param = pend.source
+                        source = "referral" if pend.source.startswith("ref") else pend.source
                 except Exception:
                     pass
 
@@ -167,11 +176,13 @@ async def auth_user(data: AuthRequest):
 
 
 @router.post("/register", response_model=dict)
-async def register_user(data: RegisterRequest):
+async def register_user(data: RegisterRequest, uid: int = Depends(telegram_id)):
     """
     Complete onboarding: add pet + city for existing user.
     Called after /auth returns is_new=true.
     """
+    if uid != data.telegram_id:
+        raise HTTPException(403, "Пользователь Telegram не совпадает")
     async with async_session() as session:
         result = await session.execute(
             select(User).where(User.telegram_id == data.telegram_id)
@@ -180,6 +191,11 @@ async def register_user(data: RegisterRequest):
 
         if user is None:
             raise HTTPException(status_code=404, detail="User not found. Call /auth first.")
+
+        # A retry after a lost response must not add another pet.
+        existing = await session.scalar(select(Pet.id).where(Pet.user_id == user.id).limit(1))
+        if existing is not None:
+            return {"ok": True, "user_id": user.id}
 
         # Update city
         if data.city:
@@ -212,7 +228,7 @@ async def register_user(data: RegisterRequest):
 
 
 @router.get("/me", response_model=dict)
-async def get_current_user(x_telegram_id: int = Header(...)):
+async def get_current_user(x_telegram_id: int = Depends(telegram_id)):
     """Get current user profile with pets and usage info."""
     async with async_session() as session:
         result = await session.execute(
@@ -247,7 +263,7 @@ async def get_current_user(x_telegram_id: int = Header(...)):
 
 
 @router.get("/referral-info", response_model=dict)
-async def referral_info(x_telegram_id: int = Header(...)):
+async def referral_info(x_telegram_id: int = Depends(telegram_id)):
     """Invite stats for the referral UI: count of invites and current daily limit."""
     from app.services.growth import get_referral_stats
     stats = await get_referral_stats(x_telegram_id)
@@ -258,14 +274,14 @@ async def referral_info(x_telegram_id: int = Header(...)):
 
 
 @router.post("/subscribe")
-async def subscribe(tier: str, x_telegram_id: int = Header(...)):
+async def subscribe(tier: str, x_telegram_id: int = Depends(telegram_id)):
     """
     Upgrade subscription.
     tier: "monthly" (99 RUB) | "annual" (1000 RUB)
     Payment via Telegram Stars or YooKassa.
     """
     # TODO: integrate Telegram Payments / YooKassa
-    return {"ok": True, "tier": tier}
+    raise HTTPException(501, "Подписки пока недоступны")
 
 
 # --- Admin Endpoints ---
@@ -341,7 +357,7 @@ class FeedbackRequest(BaseModel):
 @router.post("/feedback")
 async def submit_feedback(
     data: FeedbackRequest,
-    x_telegram_id: int = Header(...),
+    x_telegram_id: int = Depends(telegram_id),
 ):
     """Save user feedback."""
     async with async_session() as session:
@@ -621,7 +637,7 @@ async def get_admin_feedback(admin_key: str = Header(...), limit: int = 50):
 
 class BroadcastRequest(BaseModel):
     text: str
-    target: str | int = "all"  # "all" | "active" | telegram_id (int)
+    target: str | int  # "all" | "active" | telegram_id (int)
     campaign: str | None = None       # tag for dedup + analytics (e.g. "update_v14")
     skip_already_sent: bool = False   # skip users already sent this campaign (no duplicates)
 
@@ -708,11 +724,14 @@ async def admin_send_message(req: BroadcastRequest, admin_key: str = Header(...)
                 .where(User.id.in_(active_ids))
                 .where(User.telegram_id != 12345)
             )).all()
-        else:  # "all"
+        elif req.target == "all":
             rows = (await session.execute(
                 select(User.telegram_id, User.language_code)
                 .where(User.telegram_id != 12345)
             )).all()
+
+        else:
+            raise HTTPException(422, "Неизвестный получатель")
 
         # Dedup: drop users already sent this campaign.
         skipped = 0

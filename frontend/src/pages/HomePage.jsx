@@ -1,16 +1,16 @@
+import { apiFetch } from "../api";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Camera, FileText, MessageCircle, Gift, Flame, ShieldCheck } from "lucide-react";
 import { t } from "../i18n";
 import { track, shareInvite } from "../analytics";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function HomePage() {
   const navigate = useNavigate();
   const user = JSON.parse(localStorage.getItem("vetai_user") || "{}");
   const [usageToday, setUsageToday] = useState(0);
-  const [usageLimit, setUsageLimit] = useState(3);
+  const [usageLimit, setUsageLimit] = useState(10);
   const [streak, setStreak] = useState(0);
   const [referralCount, setReferralCount] = useState(0);
   const [totalChecks, setTotalChecks] = useState(0);
@@ -43,16 +43,16 @@ export default function HomePage() {
   ];
 
   useEffect(() => {
-    const telegramId = localStorage.getItem("vetai_telegram_id") || "12345";
+    const telegramId = localStorage.getItem("vetai_telegram_id");
     const fetchUsage = async () => {
       try {
-        const res = await fetch(`${API_URL}/api/v1/users/me`, {
+        const res = await apiFetch("users/me", {
           headers: { "x-telegram-id": telegramId },
         });
         if (res.ok) {
           const data = await res.json();
           setUsageToday(data.usage_today || 0);
-          if (data.usage_limit) setUsageLimit(data.usage_limit);
+          if (data.usage_limit != null) setUsageLimit(data.usage_limit);
           setStreak(data.streak || 0);
           setReferralCount(data.referral_count || 0);
         }
@@ -62,7 +62,7 @@ export default function HomePage() {
     };
     const fetchTrust = async () => {
       try {
-        const res = await fetch(`${API_URL}/api/v1/analytics/public-stats`);
+        const res = await apiFetch("analytics/public-stats");
         if (res.ok) {
           const data = await res.json();
           setTotalChecks(data.checks || 0);
@@ -197,9 +197,9 @@ export default function HomePage() {
               <button
                 onClick={async () => {
                   if (!feedbackText.trim()) return;
-                  const telegramId = localStorage.getItem("vetai_telegram_id") || "12345";
+                  const telegramId = localStorage.getItem("vetai_telegram_id");
                   try {
-                    await fetch(`${API_URL}/api/v1/users/feedback`, {
+                    await apiFetch("users/feedback", {
                       method: "POST",
                       headers: { "Content-Type": "application/json", "x-telegram-id": telegramId },
                       body: JSON.stringify({ message: feedbackText.trim() }),
@@ -227,7 +227,7 @@ export default function HomePage() {
           <div className="mt-2 text-center text-xs text-green-600">{t("feedbackThanks")}</div>
         )}
       </div>
-      <div className="text-center text-[9px] text-gray-300 mt-2">v1.4.2</div>
+      <div className="text-center text-[9px] text-gray-300 mt-2">v1.5.0</div>
     </div>
   );
 }

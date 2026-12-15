@@ -8,11 +8,16 @@ Uses an isolated temp SQLite DB so it never touches the production vetai.db.
 import os
 import asyncio
 import tempfile
+import hmac
+import json
+import time
+from urllib.parse import urlencode
+from unittest.mock import patch
 
 # Must set env BEFORE importing app modules (config caches settings on first use).
-_TMP_DB = os.path.join(tempfile.gettempdir(), "vetai_test_growth.db")
-if os.path.exists(_TMP_DB):
-    os.remove(_TMP_DB)
+_tmp = tempfile.TemporaryDirectory()
+_TMP_DB = os.path.join(_tmp.name, "growth.db")
+os.environ["TELEGRAM_BOT_TOKEN"] = "test-token"
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TMP_DB}"
 os.environ["ADMIN_KEY"] = "test-key"
 os.environ.setdefault("DEBUG", "false")
@@ -24,7 +29,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.models.database import init_db
-from app.routers import analytics, user
+from app.routers import analytics, user, webhook, diagnosis, chat
+from app.telegram_auth import webhook_secret
+from app.services.hf_service import AllProvidersDownError
 from app.services.growth import parse_referrer
 
 
@@ -32,7 +39,10 @@ def _make_client():
     app = FastAPI()
     app.include_router(user.router, prefix="/api/v1/users")
     app.include_router(analytics.router, prefix="/api/v1/analytics")
-    asyncio.get_event_loop().run_until_complete(init_db())
+    app.include_router(webhook.router)
+    app.include_router(chat.router, prefix="/chat")
+    app.include_router(diagnosis.router, prefix="/diagnosis")
+    asyncio.run(init_db())
     return TestClient(app)
 
 
@@ -44,13 +54,38 @@ def test_parse_referrer():
     assert parse_referrer(None, None) is None
 
 
+def signed(uid, start=None, age=0):
+    fields = {"user": json.dumps({"id": uid, "first_name": "Тест"}), "auth_date": str(int(time.time()) - age)}
+    if start:
+        fields["start_param"] = start
+    check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+    key = hmac.digest(b"WebAppData", b"test-token", "sha256")
+    fields["hash"] = hmac.digest(key, check.encode(), "sha256").hex()
+    return urlencode(fields)
+
+
+@patch("app.routers.user.send_new_user_alert", new=lambda **kwargs: None)
+@patch("app.routers.user.send_welcome_message", new=lambda *args: None)
+@patch("app.routers.webhook.send_user_message", new=lambda *args: True)
 def test_referral_and_analytics_flow():
     c = _make_client()
 
+    h = "x-telegram-init-data"
+    assert c.get("/api/v1/users/me", headers={"x-telegram-id": "100"}).status_code == 401
+    for bad in [signed(100) + "0", signed(100, age=90000), signed(100) + "&user=100"]:
+        assert c.get("/diagnosis/history", headers={h: bad}).status_code == 401
+    assert c.get("/chat/debug").status_code == 403
+    assert c.post("/webhook", json={}).status_code == 403
+    assert c.post("/api/v1/users/admin/send-message", headers={"admin-key":"test-key"},
+                  json={"target":"invalid", "text":"test"}).status_code == 422
+    c.headers[h] = signed(100)
+    assert c.post("/api/v1/users/auth", json={"telegram_id": 200, "first_name": "X"}).status_code == 403
+    assert c.get("/api/v1/users/me", headers={"x-telegram-id": "200"}).status_code == 403
     # Referrer signs up
     r = c.post("/api/v1/users/auth", json={"telegram_id": 100, "first_name": "Ref"})
     assert r.status_code == 200 and r.json()["is_new"] is True
 
+    c.headers[h] = signed(200, "ref_100")
     # Invitee arrives via referral deep-link
     r = c.post("/api/v1/users/auth",
                json={"telegram_id": 200, "first_name": "Inv", "start_param": "ref_100"})
@@ -61,11 +96,13 @@ def test_referral_and_analytics_flow():
                json={"telegram_id": 200, "first_name": "Inv", "start_param": "ref_100"})
     assert r.json()["is_new"] is False
 
+    c.headers[h] = signed(100)
     # Referrer got the reward: +5 daily requests, count = 1
     info = c.get("/api/v1/users/referral-info", headers={"x-telegram-id": "100"}).json()
     assert info["referral_count"] == 1
     assert info["daily_limit"] == 15  # 10 base + 5 bonus
 
+    c.headers[h] = signed(200)
     # Analytics ingest + allowlist
     for ev in ["app_open", "onboarding_complete", "ai_start", "ai_success"]:
         assert c.post("/api/v1/analytics/events",
@@ -84,6 +121,26 @@ def test_referral_and_analytics_flow():
     assert f["users_total"] >= 2
     assert f["referrals"]["total"] == 1
     assert f["events"].get("app_open", 0) >= 1
+
+    update = {"message": {"chat": {"type": "private", "id": 300}, "from": {"id": 300}, "text": "/start ref_100"}}
+    assert c.post("/webhook", json=update, headers={"X-Telegram-Bot-Api-Secret-Token": webhook_secret()}).is_success
+    c.headers[h] = signed(300)
+    body = {"telegram_id": 300, "first_name": "Inv", "ref": 200}
+    assert c.post("/api/v1/users/auth", json=body).json()["referred"]
+    pet = {"telegram_id": 300, "pet": {"species": "cat"}}
+    for _ in range(2):
+        assert c.post("/api/v1/users/register", json=pet).is_success
+    assert len(c.post("/api/v1/users/auth", json=body).json()["user"]["pets"]) == 1
+    assert c.get("/api/v1/users/referral-info", headers={h:signed(100)}).json()["referral_count"] == 2
+
+    with patch.object(chat, "get_chat_response", side_effect=AllProvidersDownError):
+        assert c.post("/chat/message", json={"message": "test"}).status_code == 503
+    with patch.object(diagnosis, "hf_analyze_photo", side_effect=AllProvidersDownError):
+        assert c.post("/diagnosis/photo", files={"photo":("x.jpg", b"test")}).status_code == 503
+    with patch.object(diagnosis, "interpret_lab_results_image", side_effect=AllProvidersDownError):
+        assert c.post("/diagnosis/lab-results", files={"file":("x.jpg", b"test")}).status_code == 503
+        assert c.post("/diagnosis/lab-results", files={"file":("x.pdf", b"bad")}).status_code == 422
+    assert c.get("/api/v1/users/me").json()["usage_today"] == 0
 
 
 if __name__ == "__main__":

@@ -195,7 +195,7 @@
 
 Проверяй статистику:
 ```
-curl -H "admin-key: vetai-admin-2026" http://localhost:8000/api/v1/users/admin/stats
+curl -H "admin-key: ${ADMIN_KEY}" http://localhost:8000/api/v1/users/admin/stats
 ```
 
 Или через бота — количество подписчиков канала:

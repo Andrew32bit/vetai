@@ -1,6 +1,6 @@
 Send a promotional/notification message to VetAI users via Telegram bot.
 
-Use `rtk proxy curl` for the HTTP request. Header: `admin-key: vetai-admin-2026`.
+Use `rtk proxy curl` for the HTTP request. Header: `admin-key: ${ADMIN_KEY}`.
 
 ## How to use
 
@@ -17,7 +17,7 @@ A [Open VetAI] button is automatically appended to every message.
 
 ```
 POST https://vetai-backend.azurewebsites.net/api/v1/users/admin/send-message
-Header: admin-key: vetai-admin-2026
+Header: admin-key: ${ADMIN_KEY}
 Content-Type: application/json
 Body: {"text": "...", "target": "all" | "active" | 370577745}
 ```
@@ -26,7 +26,7 @@ Body: {"text": "...", "target": "all" | "active" | 370577745}
 
 ```bash
 rtk proxy curl -s -X POST \
-  -H "admin-key: vetai-admin-2026" \
+  -H "admin-key: ${ADMIN_KEY}" \
   -H "Content-Type: application/json" \
   -d '{"text": "Hello!", "target": "all"}' \
   "https://vetai-backend.azurewebsites.net/api/v1/users/admin/send-message"

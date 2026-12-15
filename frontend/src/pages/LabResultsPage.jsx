@@ -1,10 +1,10 @@
+import { apiFetch } from "../api";
 import { useState, useRef } from "react";
 import { FileText, Upload, Loader2, Share2 } from "lucide-react";
 import { t, getLang } from "../i18n";
 import { track, shareResult } from "../analytics";
 import StarRating from "../components/StarRating";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function LabResultsPage() {
   const [file, setFile] = useState(null);
@@ -25,13 +25,15 @@ export default function LabResultsPage() {
     setLimitError(null);
     track("ai_start", { feature: "lab" });
     try {
-      const telegramId = localStorage.getItem("vetai_telegram_id") || "12345";
+      const telegramId = localStorage.getItem("vetai_telegram_id");
       const language = getLang();
       const form = new FormData();
       form.append("file", file);
+      const pet = JSON.parse(localStorage.getItem("vetai_user") || "{}").petType;
+      if (pet) form.append("species", language === "en" ? pet : pet === "dog" ? "собаки" : "кошки");
       form.append("language", language);
 
-      const res = await fetch(`${API_URL}/api/v1/diagnosis/lab-results`, {
+      const res = await apiFetch("diagnosis/lab-results", {
         method: "POST",
         headers: { "x-telegram-id": telegramId },
         body: form,
@@ -44,12 +46,13 @@ export default function LabResultsPage() {
       }
 
       const data = await res.json();
+      if (!data.summary?.trim()) throw new Error("Empty AI result");
       setResult(data);
       track("ai_success", { feature: "lab", has_anomalies: !!(data.anomalies?.length) });
     } catch (err) {
       console.error(err);
-      const isServerDown = err.message?.includes("Failed to fetch") || err.message?.includes("NetworkError");
-      setLimitError(isServerDown ? t("serverOverloaded") : t("chatError"));
+      const isServerDown = err.message?.includes("Failed to fetch") || err.message?.includes("NetworkError") || err.message?.includes("503");
+      setLimitError(err.message === "HTTP 422" ? "Не удалось прочитать файл. Пришлите фото бланка." : isServerDown ? t("serverOverloaded") : t("chatError"));
       track("ai_failure", { feature: "lab", reason: isServerDown ? "server_down" : "error" });
     } finally {
       setLoading(false);

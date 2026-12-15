@@ -34,7 +34,7 @@ Features: photo analysis (skin/eyes/ears + УЗИ/рентген/МРТ), lab re
 - **Old (deprecated):** Azure App Service (vetai-backend.azurewebsites.net), Azure Static Web Apps, Render.com
 
 ## Dashboard Command
-When asked for stats/dashboard, fetch from `https://kombatdrew-vetai-backend.hf.space/api/v1/users/admin/stats` (header: admin-key: vetai-admin-2026) and format as: Общее → По дням → Пользователи (with pets, source) → Последние обращения → Продвижение.
+Read ADMIN_KEY from backend/.env without printing it. When asked for stats/dashboard, fetch from `https://kombatdrew-vetai-backend.hf.space/api/v1/users/admin/stats` (header: admin-key: ${ADMIN_KEY}) and format as: Общее → По дням → Пользователи (with pets, source) → Последние обращения → Продвижение.
 
 ## Commands
 
@@ -70,7 +70,7 @@ Routers (/api/v1/*)  →  Services  →  ML/Claude  →  DB Models
 - **ML** (`app/ml/`): `photo_classifier.py` (EfficientNet-B4 заглушка), `ocr_service.py` (PaddleOCR/Tesseract заглушка)
 - **Models** (`app/models/database.py`): All SQLAlchemy models — `User`, `Pet`, `Diagnosis`, `ChatSession`, `UsageLog`, `Feedback`
 
-Auth: Telegram `x-telegram-id` header (initData hash validation not yet implemented).
+Auth: signed Telegram `x-telegram-init-data` checked by `app/telegram_auth.py` (24 h).
 API versioning: all routes under `/api/v1/`.
 
 ### Frontend (React + Telegram Mini App)
@@ -79,7 +79,7 @@ API versioning: all routes under `/api/v1/`.
 - **Pages** (`src/pages/`): `OnboardingPage` (4-step flow), `HomePage`, `PhotoUploadPage`, `LabResultsPage`, `ChatPage`, `HistoryPage`
 - **Components** (`src/components/`): `BottomNav` — 5-tab navigation
 - **State**: localStorage for user persistence; Zustand installed but not yet used
-- **API calls**: `fetch()` to `VITE_API_URL` (default `http://localhost:8000`), telegram ID sent via `x-telegram-id` header (hardcoded `"12345"` in dev)
+- **API calls**: `fetch()` to `VITE_API_URL` (default `http://localhost:8000`), signed launch data sent by `src/api.js`
 - **Styling**: Tailwind with custom Telegram theme colors (`tg-blue`, `tg-bg`, etc.) mapped to CSS variables
 
 ### Database Schema
@@ -100,12 +100,11 @@ JSON columns for flexible data: `result_json`, `messages_json`.
 - Все метки на русском (не_животное, здоров, низкая/средняя/высокая/экстренная)
 - **Admin key вынесен в env** `ADMIN_KEY` (secrets.compare_digest, fail-closed) — не хардкод
 - **Product-аналитика** — `POST /api/v1/analytics/events` (app_open, onboarding, ai_start/success/failure, invite/share, referral_landed), admin-воронка `GET /api/v1/analytics/funnel` (DAU/WAU/активация/ретеншн/рефералы), публичный `GET /api/v1/analytics/public-stats` (trust-бейдж)
-- **Реферальная механика** — deep-link `?startapp=ref_<id>`, награда +5 запросов/день рефереру (кап 50), идемпотентно; инвайт-карточка на Home + шаринг результата
+- **Реферальная механика** — deep-link `?start=ref_<id>`, награда +5 запросов/день рефереру (кап 50), идемпотентно; инвайт-карточка на Home + шаринг результата
 - **Ретеншн** — daily-usage streak (бейдж на Home) + фоновая задача напоминаний (`REMINDERS_ENABLED`, по умолчанию off)
 
 ### Не реализовано
 - S3 file upload (фото хранятся только в памяти)
-- Telegram initData auth validation (HMAC-подпись) — **критично**, см. [[Due Diligence 2026-07]]
 - Payment integration (YooKassa / Telegram Stars)
 - Subscription limit enforcement (все на beta tier)
 - Push-уведомления (кроме re-engagement reminders)

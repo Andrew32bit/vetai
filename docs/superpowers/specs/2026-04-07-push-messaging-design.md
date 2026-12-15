@@ -51,7 +51,7 @@ Add outbound Telegram messages to VetAI: welcome after onboarding, 24h reminder 
 
 **Endpoint:** `POST /api/v1/users/admin/send-message`
 
-**Auth:** Header `admin-key: vetai-admin-2026` (same as other admin endpoints).
+**Auth:** Header `admin-key: ${ADMIN_KEY}` (same as other admin endpoints).
 
 **Request body:**
 ```json

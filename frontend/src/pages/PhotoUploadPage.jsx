@@ -1,10 +1,10 @@
+import { apiFetch } from "../api";
 import { useState, useRef } from "react";
 import { Camera, Upload, Loader2, Share2 } from "lucide-react";
 import { t, getLang } from "../i18n";
 import { track, shareResult } from "../analytics";
 import StarRating from "../components/StarRating";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function PhotoUploadPage() {
   const [photo, setPhoto] = useState(null);
@@ -39,7 +39,7 @@ export default function PhotoUploadPage() {
     setLimitError(null);
     track("ai_start", { feature: "photo" });
     try {
-      const telegramId = localStorage.getItem("vetai_telegram_id") || "12345";
+      const telegramId = localStorage.getItem("vetai_telegram_id");
       const user = JSON.parse(localStorage.getItem("vetai_user") || "{}");
       const language = getLang();
       const petSpecies = language === "en"
@@ -56,7 +56,7 @@ export default function PhotoUploadPage() {
       if (context) form.append("complaint", context);
       if (user.city) form.append("city", user.city);
 
-      const res = await fetch(`${API_URL}/api/v1/diagnosis/photo`, {
+      const res = await apiFetch("diagnosis/photo", {
         method: "POST",
         headers: { "x-telegram-id": telegramId },
         body: form,
@@ -69,11 +69,12 @@ export default function PhotoUploadPage() {
       }
 
       const data = await res.json();
+      if (!data.condition?.trim()) throw new Error("Empty AI result");
       setResult(data);
       track("ai_success", { feature: "photo", condition: data.condition, severity: data.severity });
     } catch (err) {
       console.error(err);
-      const isServerDown = err.message?.includes("Failed to fetch") || err.message?.includes("NetworkError");
+      const isServerDown = err.message?.includes("Failed to fetch") || err.message?.includes("NetworkError") || err.message?.includes("503");
       setLimitError(isServerDown ? t("serverOverloaded") : t("chatError"));
       track("ai_failure", { feature: "photo", reason: isServerDown ? "server_down" : "error" });
     } finally {

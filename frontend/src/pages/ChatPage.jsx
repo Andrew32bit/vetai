@@ -1,9 +1,9 @@
+import { apiFetch } from "../api";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Send, Loader2, MapPin, Trash2, ThumbsUp, ThumbsDown, MoreVertical } from "lucide-react";
 import { t, getLang } from "../i18n";
 import { track } from "../analytics";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 const STORAGE_KEY = "vetai_chat_messages";
 
@@ -36,8 +36,8 @@ export default function ChatPage() {
   const sendReaction = async (msgIndex, reaction, messageText) => {
     setReactions((prev) => ({ ...prev, [msgIndex]: reaction }));
     try {
-      const telegramId = localStorage.getItem("vetai_telegram_id") || "12345";
-      await fetch(`${API_URL}/api/v1/chat/feedback`, {
+      const telegramId = localStorage.getItem("vetai_telegram_id");
+      await apiFetch("chat/feedback", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -75,10 +75,10 @@ export default function ChatPage() {
     try {
       const user = JSON.parse(localStorage.getItem("vetai_user") || "{}");
 
-      const telegramId = localStorage.getItem("vetai_telegram_id") || "12345";
+      const telegramId = localStorage.getItem("vetai_telegram_id");
       const language = getLang();
 
-      const res = await fetch(`${API_URL}/api/v1/chat/message`, {
+      const res = await apiFetch("chat/message", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -104,6 +104,7 @@ export default function ChatPage() {
       }
 
       const data = await res.json();
+      if (!data.reply?.trim()) throw new Error("Empty AI result");
 
       // Add assistant reply
       setMessages((prev) => [...prev, { role: "assistant", content: data.reply }]);

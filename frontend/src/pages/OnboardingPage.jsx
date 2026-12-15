@@ -1,9 +1,9 @@
+import { apiFetch } from "../api";
 import { useState, useEffect } from "react";
 import { PawPrint, Cat, Dog } from "lucide-react";
 import { t } from "../i18n";
 import { track } from "../analytics";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const steps = ["welcome", "pet_type", "pet_details", "plan"];
 
 export default function OnboardingPage({ onComplete }) {
@@ -13,6 +13,8 @@ export default function OnboardingPage({ onComplete }) {
   const [petName, setPetName] = useState("");
   const [breed, setBreed] = useState("");
   const [city, setCity] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   // plan is always "beta" during beta period
 
   const next = () => setStep((s) => Math.min(s + 1, steps.length - 1));
@@ -124,11 +126,15 @@ export default function OnboardingPage({ onComplete }) {
           <p className="text-xs text-gray-400 mb-6">
             {t("onboardingBetaNote")}
           </p>
+          {saveError && <p role="alert" className="text-sm text-red-700 mb-3">Не удалось сохранить данные. Попробуйте ещё раз.</p>}
           <button
+            disabled={saving}
             onClick={async () => {
-              const telegramId = localStorage.getItem("vetai_telegram_id") || "12345";
+              setSaving(true);
+              setSaveError(false);
+              const telegramId = localStorage.getItem("vetai_telegram_id");
               try {
-                await fetch(`${API_URL}/api/v1/users/register`, {
+                const response = await apiFetch("users/register", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
@@ -137,8 +143,11 @@ export default function OnboardingPage({ onComplete }) {
                     city: city.trim() || null,
                   }),
                 });
-              } catch (err) {
-                console.error("Register error:", err);
+                if (!(await response.json()).ok) throw new Error("Registration incomplete");
+              } catch {
+                setSaving(false);
+                setSaveError(true);
+                return;
               }
               track("onboarding_complete", { species: petType, has_breed: !!breed, has_city: !!city });
               onComplete({ petType, petName, breed, city, plan: "beta" });

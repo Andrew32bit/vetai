@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.telegram_auth import webhook_secret
 from app.routers import diagnosis, chat, user, health, webhook, analytics
 
 settings = get_settings()
@@ -56,7 +57,7 @@ async def startup():
     asyncio.create_task(periodic_backup())
     asyncio.create_task(_keep_alive())
     asyncio.create_task(_reminder_loop())
-    _register_webhook()
+    asyncio.create_task(_ensure_webhook())
 
 
 def _public_base_url() -> str:
@@ -71,6 +72,12 @@ def _public_base_url() -> str:
     return ""
 
 
+async def _ensure_webhook():
+    import asyncio
+    while not await asyncio.to_thread(_register_webhook):
+        await asyncio.sleep(60)
+
+
 def _register_webhook():
     """Register Telegram webhook on startup."""
     import urllib.request
@@ -80,22 +87,23 @@ def _register_webhook():
     try:
         _settings = get_settings()
         if not _settings.TELEGRAM_BOT_TOKEN:
-            return
+            return True
         base = _public_base_url()
         if not base:
             _logger.warning("BASE_URL/SPACE_ID not set — skipping webhook registration")
-            return
+            return True
         webhook_url = f"{base}/webhook"
-        data = _json.dumps({"url": webhook_url}).encode()
+        data = _json.dumps({"url": webhook_url, "secret_token": webhook_secret()}).encode()
         req = urllib.request.Request(
             f"https://api.telegram.org/bot{_settings.TELEGRAM_BOT_TOKEN}/setWebhook",
             data=data,
             headers={"Content-Type": "application/json"},
         )
-        resp = urllib.request.urlopen(req, timeout=10)
-        _logger.info(f"Webhook registered at {webhook_url}: {resp.read().decode()}")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return _json.load(resp).get("ok", False)
     except Exception as e:
-        _logger.error(f"Failed to register webhook: {e}")
+        _logger.error("Webhook registration failed (%s), will retry", type(e).__name__)
+        return False
 
 
 async def _keep_alive():

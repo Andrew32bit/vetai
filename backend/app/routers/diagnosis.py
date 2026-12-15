@@ -7,7 +7,8 @@ Diagnosis endpoints:
 
 import json
 import logging
-from fastapi import APIRouter, UploadFile, File, Form, Header, HTTPException
+from app.telegram_auth import telegram_id
+from fastapi import Depends, APIRouter, UploadFile, File, Form, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from sqlalchemy import select
@@ -97,12 +98,12 @@ async def analyze_photo(
     complaint: Optional[str] = Form(None),
     city: Optional[str] = Form(None),
     language: str = Form("ru"),
-    x_telegram_id: int = Header(...),
+    x_telegram_id: int = Depends(telegram_id),
 ):
     """Upload pet photo → HuggingFace Vision LLM analysis."""
     if not await check_limit(x_telegram_id):
         remaining = await get_remaining(x_telegram_id)
-        msg = "Daily limit of 3 requests reached. Try again tomorrow." if language == "en" else "Лимит 3 запроса в день исчерпан. Попробуйте завтра."
+        msg = "Daily limit reached. Try again tomorrow." if language == "en" else "Дневной лимит исчерпан. Попробуйте завтра."
         raise HTTPException(
             status_code=429,
             detail={
@@ -122,7 +123,7 @@ async def analyze_photo(
             complaint=complaint,
             language=language,
         )
-        await increment(x_telegram_id, "photo", provider="groq")
+        await increment(x_telegram_id, "photo", provider=hf_service.last_provider)
 
         # Handle non-animal photos
         if result.get("condition") in ("не_животное", "not_animal"):
@@ -240,23 +241,7 @@ async def analyze_photo(
     except AllProvidersDownError:
         logger.error("All AI providers are down (photo)")
         await log_error_to_db("all_providers_down", "Groq и Claude оба недоступны", feature="photo", telegram_id=x_telegram_id)
-        if language == "en":
-            return PhotoDiagnosisResponse(
-                condition="High demand",
-                confidence=0.0,
-                severity="medium",
-                description="We're experiencing high demand right now! We're scaling up our servers. Please try again in 5-10 minutes.",
-                recommendation="Please try again in a few minutes.",
-                should_visit_vet=False,
-            )
-        return PhotoDiagnosisResponse(
-            condition="Высокая нагрузка",
-            confidence=0.0,
-            severity="средняя",
-            description="Сейчас очень много пользователей! Мы срочно масштабируем серверы. Попробуйте через 5-10 минут.",
-            recommendation="Попробуйте повторить запрос через несколько минут.",
-            should_visit_vet=False,
-        )
+        raise HTTPException(503, "Сервис ИИ временно недоступен") from None
     except Exception as e:
         logger.error(f"Photo analysis error: {e}")
         await log_error_to_db("photo_error", str(e)[:500], feature="photo", telegram_id=x_telegram_id)
@@ -266,25 +251,7 @@ async def analyze_photo(
             user_telegram_id=x_telegram_id,
             feature="photo",
         )
-        if language == "en":
-            return PhotoDiagnosisResponse(
-                condition="Analysis error",
-                confidence=0.0,
-                severity="medium",
-                description="Could not analyze the photo. Try uploading a different image.",
-                recommendation="We recommend showing your pet to a veterinarian for an accurate diagnosis.",
-                should_visit_vet=True,
-                clinic_link="https://www.google.com/maps/search/veterinary%20clinic%20near%20me",
-            )
-        return PhotoDiagnosisResponse(
-            condition="Ошибка анализа",
-            confidence=0.0,
-            severity="средняя",
-            description="Не удалось проанализировать фото. Попробуйте загрузить другое изображение.",
-            recommendation="Рекомендуем показать питомца ветеринару для точной диагностики.",
-            should_visit_vet=True,
-            clinic_link="https://yandex.ru/maps/?text=%D0%B2%D0%B5%D1%82%D0%B5%D1%80%D0%B8%D0%BD%D0%B0%D1%80%D0%BD%D0%B0%D1%8F%20%D0%BA%D0%BB%D0%B8%D0%BD%D0%B8%D0%BA%D0%B0%20%D1%80%D1%8F%D0%B4%D0%BE%D0%BC",
-        )
+        raise HTTPException(502, "Не удалось обработать запрос") from None
 
 
 # --- Lab Results ---
@@ -295,12 +262,12 @@ async def analyze_lab_results(
     pet_id: Optional[str] = Form(None),
     species: str = Form("питомца"),
     language: str = Form("ru"),
-    x_telegram_id: int = Header(...),
+    x_telegram_id: int = Depends(telegram_id),
 ):
     """Upload lab results photo/PDF → OCR → LLM interpretation."""
     if not await check_limit(x_telegram_id):
         remaining = await get_remaining(x_telegram_id)
-        msg = "Daily limit of 3 requests reached. Try again tomorrow." if language == "en" else "Лимит 3 запроса в день исчерпан. Попробуйте завтра."
+        msg = "Daily limit reached. Try again tomorrow." if language == "en" else "Дневной лимит исчерпан. Попробуйте завтра."
         raise HTTPException(
             status_code=429,
             detail={
@@ -315,14 +282,16 @@ async def analyze_lab_results(
     if content_type == "application/pdf" or (file.filename and file.filename.lower().endswith(".pdf")):
         try:
             import fitz
-            doc = fitz.open(stream=file_bytes, filetype="pdf")
-            page = doc[0]
-            pix = page.get_pixmap(dpi=200)
-            file_bytes = pix.tobytes("png")
-            content_type = "image/png"
-            doc.close()
+            with fitz.open(stream=file_bytes, filetype="pdf") as doc:
+                page = doc[0]
+                dpi = min(200, int(3200 * 72 / max(page.rect.width, page.rect.height)))
+                if dpi < 1:
+                    raise ValueError("Invalid page size")
+                file_bytes = page.get_pixmap(dpi=dpi).tobytes("png")
+                content_type = "image/png"
         except Exception as pdf_err:
             logger.error(f"PDF conversion error: {pdf_err}")
+            raise HTTPException(422, "Не удалось прочитать PDF") from None
 
     try:
         result = await interpret_lab_results_image(
@@ -331,7 +300,7 @@ async def analyze_lab_results(
             content_type=content_type,
             language=language,
         )
-        await increment(x_telegram_id, "lab", provider="groq")
+        await increment(x_telegram_id, "lab", provider=hf_service.last_provider)
 
         response = LabResultsResponse(
             extracted_text=result.get("extracted_text", ""),
@@ -363,13 +332,7 @@ async def analyze_lab_results(
     except AllProvidersDownError:
         logger.error("All AI providers are down (lab)")
         await log_error_to_db("all_providers_down", "Groq и Claude оба недоступны", feature="lab", telegram_id=x_telegram_id)
-        summary = "We're experiencing high demand right now! Please try again in 5-10 minutes." if language == "en" else "Сейчас очень много пользователей! Мы срочно масштабируем серверы. Попробуйте через 5-10 минут."
-        return LabResultsResponse(
-            extracted_text="",
-            parsed_values={},
-            anomalies=[],
-            summary=summary,
-        )
+        raise HTTPException(503, "Сервис ИИ временно недоступен") from None
     except Exception as e:
         logger.error(f"Lab results analysis error: {e}")
         await log_error_to_db("lab_error", str(e)[:500], feature="lab", telegram_id=x_telegram_id)
@@ -379,20 +342,14 @@ async def analyze_lab_results(
             user_telegram_id=x_telegram_id,
             feature="lab_results",
         )
-        summary = "Analysis error. Try uploading a clearer image." if language == "en" else "Ошибка при анализе. Попробуйте загрузить более чёткое изображение."
-        return LabResultsResponse(
-            extracted_text=extracted_text,
-            parsed_values={},
-            anomalies=[],
-            summary=summary,
-        )
+        raise HTTPException(502, "Не удалось обработать запрос") from None
 
 
 # --- Diagnosis History ---
 
 @router.get("/history")
 async def get_diagnosis_history(
-    x_telegram_id: int = Header(...),
+    x_telegram_id: int = Depends(telegram_id),
     limit: int = 20,
 ):
     """Get user's diagnosis history."""
@@ -429,7 +386,7 @@ async def get_diagnosis_history(
 async def rate_diagnosis(
     diagnosis_id: int,
     rating: int,
-    x_telegram_id: int = Header(...),
+    x_telegram_id: int = Depends(telegram_id),
 ):
     """Rate a diagnosis result (1-5 stars)."""
     if rating < 1 or rating > 5:

@@ -1,8 +1,8 @@
+import { apiFetch } from "../api";
 import { useState } from "react";
 import { Star } from "lucide-react";
 import { t } from "../i18n";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function StarRating({ diagnosisId }) {
   const [rating, setRating] = useState(0);
@@ -11,13 +11,13 @@ export default function StarRating({ diagnosisId }) {
 
   const submit = async (value) => {
     setRating(value);
-    setSent(true);
     try {
-      const telegramId = localStorage.getItem("vetai_telegram_id") || "12345";
-      await fetch(`${API_URL}/api/v1/diagnosis/rate/${diagnosisId}?rating=${value}`, {
+      const telegramId = localStorage.getItem("vetai_telegram_id");
+      await apiFetch(`diagnosis/rate/${diagnosisId}?rating=${value}`, {
         method: "POST",
         headers: { "x-telegram-id": telegramId },
       });
+      setSent(true);
     } catch (err) {
       console.error("Rating error:", err);
     }

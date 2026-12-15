@@ -4,7 +4,10 @@ Processes /start command and sends welcome message with Mini App button.
 """
 
 import logging
-from fastapi import APIRouter, Request
+import re
+import secrets
+from app.telegram_auth import webhook_secret
+from fastapi import APIRouter, Request, HTTPException
 from app.config import get_settings
 from app.services.alerting import send_user_message
 
@@ -64,7 +67,7 @@ HELP_RU = (
     "Доступные функции:\n"
     "📸 Фото-диагностика — отправьте фото кожи, глаз или ушей питомца\n"
     "🔬 Расшифровка анализов — загрузите фото или PDF результатов\n"
-    "💬 Чат с ветеринаром — опишите симптомы текстом\n\n"
+    "💬 Чат с ИИ — опишите симптомы текстом\n\n"
     "Команды:\n"
     "/start — начать работу\n"
     "/help — справка\n"
@@ -102,7 +105,7 @@ SETTINGS_EN = (
 )
 
 FALLBACK_RU = (
-    "Я понимаю только команды. Используйте приложение для общения с ветеринаром.\n\n"
+    "Я понимаю только команды. Используйте приложение для общения с ИИ.\n\n"
     "Нажмите кнопку ниже или введите /help для справки."
 )
 
@@ -115,6 +118,10 @@ FALLBACK_EN = (
 @router.post("/webhook")
 async def telegram_webhook(request: Request):
     """Handle incoming Telegram updates."""
+    expected = webhook_secret()
+    received = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not expected or not secrets.compare_digest(received.encode(), expected.encode()):
+        raise HTTPException(403, "Forbidden")
     try:
         data = await request.json()
     except Exception:
@@ -142,8 +149,8 @@ async def telegram_webhook(request: Request):
         # Capture acquisition source from deep-link param: /start src_<channel> or /start ref_<id>
         parts = text.split(maxsplit=1)
         param = parts[1].strip().lower() if len(parts) > 1 else ""
-        if param and (param.startswith("src_") or param.startswith("ref")):
-            source = "referral" if param.startswith("ref") else param[:40]
+        if re.fullmatch(r"src_[a-z0-9_]{1,36}|ref_?[0-9]{1,16}", param):
+            source = param
             user_id = user.get("id")
             if user_id:
                 await _store_pending_source(user_id, source)
