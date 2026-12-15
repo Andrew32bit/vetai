@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      sitemap_hash: ${{ steps.sitemap.outputs.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +40,10 @@ jobs:
           npm ci
           npm run build
           cp dist/index.html dist/404.html
+
+      - name: Record built sitemap
+        id: sitemap
+        run: echo "sha=$(sha256sum frontend/dist/sitemap.xml | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Publish site verification file for IndexNow
         env:
@@ -62,3 +68,38 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Notify IndexNow after Pages serves this sitemap
+        continue-on-error: true
+        env:
+          INDEXNOW_KEY: ${{ secrets.VETAI_INDEXNOW_KEY }}
+          SITEMAP_HASH: ${{ needs.build.outputs.sitemap_hash }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, re, time, urllib.request as http
+          from xml.etree import ElementTree
+          base = 'https://andrew32bit.github.io/vetai/'
+          key = os.environ['INDEXNOW_KEY']
+          if not re.fullmatch(r'[A-Za-z0-9-]{8,128}', key):
+              raise SystemExit('Missing IndexNow configuration')
+          key_url = base + key + '.txt'
+          for attempt in range(6):
+              with http.urlopen(base + 'sitemap.xml?build=' + os.environ['GITHUB_SHA'], timeout=12) as res:
+                  data = res.read()
+              if hashlib.sha256(data).hexdigest() == os.environ['SITEMAP_HASH']:
+                  break
+              time.sleep(10)
+          else:
+              raise SystemExit('Pages still serves a different sitemap')
+          with http.urlopen(key_url, timeout=12) as res:
+              if res.read().decode().strip() != key:
+                  raise SystemExit('IndexNow verification file differs')
+          urls = [e.text for e in ElementTree.fromstring(data).findall('.//{*}loc')]
+          if not urls or any(not url.startswith(base) for url in urls):
+              raise SystemExit('Unexpected sitemap')
+          body = dict(host='andrew32bit.github.io', key=key, keyLocation=key_url, urlList=urls)
+          req = http.Request('https://api.indexnow.org/indexnow', data=json.dumps(body).encode(),
+                             headers={'Content-Type': 'application/json'})
+          with http.urlopen(req, timeout=20) as res:
+              print(f'IndexNow HTTP {res.status} for {len(urls)} URLs')
+          PY

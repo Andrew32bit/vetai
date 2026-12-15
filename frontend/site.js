@@ -1,3 +1,4 @@
+import { visit, visitPage } from "./visit.js";
 const origin = "https://andrew32bit.github.io/vetai/";
 const bot = "https://t.me/vetai_app_bot?startapp=src_";
 const guides = [
@@ -37,6 +38,30 @@ const guides = [
     ],
     example: "Моему коту 4 года. Обычно он играет перед сном, а последние два вечера прячется под диваном. Ест как обычно. Какие ещё наблюдения записать для врача?",
   },
+  {
+    slug: "dnevnik", tag: "diary", label: "Дневник",
+    title: "Как вести дневник наблюдений за питомцем всей семьёй",
+    description: "Пример записей после двух прогулок с собакой. Как договориться о формате, не посчитать одно событие дважды и подготовить краткую заметку к приёму.",
+    intro: "Утром с собакой гулял один человек, вечером другой. К приёму оба помнят, что собака «весь день лизала лапу». Как понять, сколько раз это было на самом деле?",
+    steps: [
+      ["Выберите одно место для записей", "Подойдёт закреплённое сообщение в семейном чате или общий блокнот. Договоритесь записывать дату, время, кто был рядом и что именно видел. Укажите, какая лапа, со стороны самой собаки."],
+      ["Отделите наблюдение от пересказа", "Если оба видели один эпизод, добавьте детали к первой записи. Если о нём только рассказали в чате, не заводите вторую строку. Пробел в дневнике означает, что сведений нет."],
+      ["Сведите записи перед приёмом", "Соберите события по порядку, посчитайте отдельные эпизоды и подпишите видео теми же датами. В шаблоне ниже отведите по одной строке на прогулку. Скопируйте заметку, чтобы сохранить её у себя."],
+    ],
+    example: "12 мая, 08:15. После прогулки Ричи лизал левую переднюю лапу около минуты. 12 мая, 19:20. После вечерней прогулки повторилось, есть видео. Днём дома никого не было.",
+  },
+  {
+    slug: "iz-priyuta", tag: "shelter", label: "Первый визит",
+    title: "Что записать перед первым визитом к ветеринару с питомцем из приюта",
+    description: "Как собрать сведения из документов приюта, отметить неизвестные даты и рассказать врачу о первых днях кошки или собаки дома.",
+    intro: "В паспорте есть несколько отметок, волонтёр прислал голосовое сообщение, а точный возраст неизвестен. Разделите эту информацию на три короткие части.",
+    steps: [
+      ["Что указано в документах", "Сложите паспорт и выписки в одну папку. Выпишите даты так, как они записаны. Если часть текста неразборчива, отметьте страницу, которую хотите показать врачу."],
+      ["Что рассказали в приюте", "Отдельно запишите сведения со слов волонтёра. Так фраза «примерно два года» не превратится в придуманную дату рождения. Если сведений нет, оставьте поле пустым."],
+      ["Что заметили дома", "Укажите дату переезда, привычный распорядок и одно-два наблюдения своими словами. Добавьте вопросы, которые хочется успеть задать. В клинике покажите и заметку, и исходные документы."],
+    ],
+    example: "Кошка Луна, дома с 5 июня. По словам волонтёра, ей около двух лет. Днём прячется за креслом, вечером выходит к миске. В паспорте на странице 4 плохо видна дата. Какие сведения ещё запросить у приюта?",
+  },
 ];
 
 const home = {
@@ -46,7 +71,9 @@ const home = {
 
 function head(page, base) {
   const canonical = origin + (page.slug ? page.slug + "/" : "");
-  const schema = page.slug
+  const schema = page === visit
+    ? { "@type": "WebApplication", name: visit.title, operatingSystem: "Web", applicationCategory: "LifestyleApplication", offers: { "@type": "Offer", price: "0", priceCurrency: "RUB" } }
+    : page.slug
     ? { "@type": "Article", headline: page.title, author: { "@type": "Organization", name: "VetAI" } }
     : { "@type": "WebApplication", name: "VetAI", operatingSystem: "Telegram", applicationCategory: "LifestyleApplication",
         offers: { "@type": "Offer", price: "0", priceCurrency: "RUB" } };
@@ -55,7 +82,7 @@ function head(page, base) {
     <link rel="canonical" href="${canonical}">
     <link rel="icon" href="${base}vetai.png">
     <link rel="stylesheet" href="${base}site.css">
-    <meta property="og:type" content="${page.slug ? "article" : "website"}">
+    <meta property="og:type" content="${page.slug && page !== visit ? "article" : "website"}">
     <meta property="og:locale" content="ru_RU">
     <meta property="og:url" content="${canonical}">
     <meta property="og:title" content="${page.title}">
@@ -83,6 +110,7 @@ function content(page, base) {
   return `<div class="site"><header><a class="brand" href="${base}"><img width="35" height="35" src="${base}vetai.png" alt="">VetAI</a>
     <a href="https://t.me/vetai_channel">Канал в Telegram ↗</a></header>
     <main>${article}
+    <a class="visit-link" href="${base}zametka/?src=${page.slug ? "guide" : "home"}"><span>Составить заметку к приёму у ветеринара ↗</span> Бесплатно · Без регистрации · Печать и PDF</a>
     <p class="note">ИИ может ошибаться. Обсудите результат с ветеринаром. Если питомцу нужна срочная помощь, сразу обратитесь в клинику.</p>
     <h2>${page.slug ? "Читайте также" : "С чего начать"}</h2><nav>${links}</nav>
     ${page.slug ? "" : `<section class="faq"><h2>Частые вопросы</h2>
@@ -106,7 +134,10 @@ export function publicSite() {
         this.emitFile({ type: "asset", fileName: guide.slug + "/index.html",
           source: `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${head(guide, base)}</head><body style="margin:0">${content(guide, base)}</body></html>` });
       }
-      const paths = ["", ...guides.map(g => g.slug + "/")];
+      this.emitFile({ type: "asset", fileName: visit.slug + "/index.html",
+        source: `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">${head(visit, base)}
+        <link rel="stylesheet" href="${base}visit.css"><script defer src="${base}visit.js"></script></head><body style="margin:0">${visitPage(base, bot, origin)}</body></html>` });
+      const paths = ["", visit.slug + "/", ...guides.map(g => g.slug + "/")];
       this.emitFile({ type: "asset", fileName: "sitemap.xml",
         source: `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map(path => `<url><loc>${origin}${path}</loc></url>`).join("")}</urlset>` });
     },

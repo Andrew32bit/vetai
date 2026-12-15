@@ -1,0 +1,35 @@
+.visit .intro{display:flex;align-items:center;justify-content:space-between;margin:32px 0;gap:25px}
+.visit .intro p{max-width:62ch;margin:0;color:#425d6d}
+.visit h1{font-size:clamp(35px,4.6vw,59px);max-width:20ch;margin:12px 0 16px}
+.visit .workspace{display:grid;grid-template-columns:1fr 1fr;gap:5%;margin-bottom:30px}
+.visit label{display:block;margin-bottom:16px}
+.visit textarea{display:block;margin-top:6px;resize:vertical;box-sizing:border-box;width:100%;padding:11px 14px;border:1px solid #bdd0d6;background:#fbfdff;font-family:inherit;font-size:16px;line-height:1.45;color:inherit;border-radius:12px}
+.visit textarea:focus{outline:2px solid #087970}
+.visit textarea::placeholder{color:#617682}
+.visit .paper{background:#e8f7f3;border-radius:24px;padding:clamp(18px,3vw,34px)}
+.visit h2{margin:12px 0;font-size:28px}
+.visit #preview p{white-space:pre-wrap;overflow-wrap:anywhere;margin:2px 0 14px}
+.visit .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+.visit button{padding:14px 16px;font:600 16px -apple-system,BlinkMacSystemFont,sans-serif;background:white;color:#11655c;border:none;border-radius:13px;cursor:pointer}
+.visit #copy{background:#087970;color:white}
+.visit #copy:disabled{background:#506e6b;cursor:default}
+.visit [role=status]{display:block;margin:10px 0;font-size:15px}
+.visit .share{display:inline-block;font-size:15px;text-decoration:underline;text-underline-offset:3px}
+.visit .next{margin-top:30px}
+.visit footer{gap:20px}
+@media(max-width:760px){
+  .visit .workspace{display:block}
+  .visit .intro img{display:none}
+  .visit .intro{margin:22px 0}
+  .visit .actions button{flex-grow:1}
+}
+@media print{
+  @page{margin:17mm;size:A4}
+  .visit header,.visit .inputs,.visit .intro,.visit .note,.visit .next,.visit .actions,.visit .share,.visit footer,.visit [role=status],.visit #empty,.visit noscript{display:none}
+  .visit .workspace{display:block}
+  .site.visit,.visit .paper{padding:0;background:white;color:#172e3b;font-size:12pt}
+  .visit h2{margin:5mm 0 10mm}
+  .visit #preview b{break-after:avoid}
+  .visit #preview.blank>div{display:block!important;min-height:36mm;margin:4mm 0;border-bottom:1px solid #8eacad}
+  .visit .paper:after{display:block;margin-top:10mm;content:"VetAI   ·   andrew32bit.github.io/vetai/zametka/   ·   @vetai_app_bot";color:#087970;font-size:10pt}
+}
