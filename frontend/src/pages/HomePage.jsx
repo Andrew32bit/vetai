@@ -2,7 +2,8 @@ import { apiFetch } from "../api";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Camera, FileText, MessageCircle, Gift, Flame, ShieldCheck } from "lucide-react";
-import { t } from "../i18n";
+import { getLang, t } from "../i18n";
+import WebApp from "@twa-dev/sdk";
 import { track, shareInvite } from "../analytics";
 
 
@@ -146,13 +147,26 @@ export default function HomePage() {
         })}
       </div>
 
-      {/* Health tip */}
-      <div className="mt-3 p-3 rounded-2xl bg-blue-50 border border-blue-100">
-        <div className="text-sm font-semibold text-tg-blue mb-1">{t("dailyTipTitle")}</div>
-        <div className="text-sm text-gray-600">
-          {t("dailyTipText")}
-        </div>
-      </div>
+      {getLang() === "ru" && (
+        <section className="mt-3 p-4 rounded-2xl bg-teal-50 border border-teal-100">
+          <h2 className="font-semibold text-teal-900">Заметка к приёму у ветеринара</h2>
+          <p className="text-sm text-gray-700 mt-1">Запишите наблюдения и вопросы врачу. Можно отправить семье пустой шаблон.</p>
+          <div className="flex flex-wrap gap-3 mt-2 text-sm font-semibold text-teal-800">
+            <button type="button" className="py-2" onClick={() => WebApp.openLink("https://andrew32bit.github.io/vetai/zametka/?src=app")}>
+              Заполнить ↗
+            </button>
+            <button type="button" className="py-2" onClick={() => {
+              const params = new URLSearchParams({
+                url: "https://andrew32bit.github.io/vetai/zametka/?src=family",
+                text: "Бесплатная заметка к приёму у ветеринара. Можно заполнить на телефоне или распечатать.",
+              });
+              WebApp.openTelegramLink("https://t.me/share/url?" + params);
+            }}>
+              Поделиться шаблоном
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Invite friends — viral loop */}
       <div className="mt-3 p-4 rounded-2xl bg-gradient-to-br from-violet-50 to-blue-50 border border-violet-100">

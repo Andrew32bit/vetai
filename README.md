@@ -8,6 +8,12 @@
 
 ## Подготовка к приёму
 
+[Составить заметку для врача](https://andrew32bit.github.io/vetai/zametka/?src=github) · [Скачать бланк PDF](https://andrew32bit.github.io/vetai/VetAI-blank.pdf) · [Посмотреть пример за 19 секунд](https://andrew32bit.github.io/vetai/visit.mp4)
+
+Шаблон работает в браузере без регистрации. Перед закрытием страницы скопируйте текст или сохраните его в PDF. Кнопка «Поделиться» передаёт только ссылку на пустую форму.
+
+- [Как вести дневник наблюдений всей семьёй](https://andrew32bit.github.io/vetai/dnevnik/)
+- [Что взять на первый приём с питомцем из приюта](https://andrew32bit.github.io/vetai/iz-priyuta/)
 - [Как подготовить бланк анализа крови и сверить распознанные цифры](https://andrew32bit.github.io/vetai/analizy/)
 - [Как сфотографировать кожу, уши или глаза питомца](https://andrew32bit.github.io/vetai/foto/)
 - [Как описать симптомы и составить список вопросов врачу](https://andrew32bit.github.io/vetai/simptomy/)

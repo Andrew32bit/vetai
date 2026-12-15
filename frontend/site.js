@@ -110,7 +110,7 @@ function content(page, base) {
   return `<div class="site"><header><a class="brand" href="${base}"><img width="35" height="35" src="${base}vetai.png" alt="">VetAI</a>
     <a href="https://t.me/vetai_channel">Канал в Telegram ↗</a></header>
     <main>${article}
-    <a class="visit-link" href="${base}zametka/?src=${page.slug ? "guide" : "home"}"><span>Составить заметку к приёму у ветеринара ↗</span> Бесплатно · Без регистрации · Печать и PDF</a>
+    <a class="visit-link" href="${base}zametka/?src=${page.tag || "home"}"><span>Составить заметку к приёму у ветеринара ↗</span> Бесплатно · Без регистрации · Печать и PDF</a>
     <p class="note">ИИ может ошибаться. Обсудите результат с ветеринаром. Если питомцу нужна срочная помощь, сразу обратитесь в клинику.</p>
     <h2>${page.slug ? "Читайте также" : "С чего начать"}</h2><nav>${links}</nav>
     ${page.slug ? "" : `<section class="faq"><h2>Частые вопросы</h2>

@@ -4,7 +4,7 @@ const rows = [...preview.children];
 const copy = document.querySelector("#copy");
 const statusLine = document.querySelector('[role="status"]');
 const source = new URLSearchParams(location.search).get("src");
-if (["kinologika", "iopet", "proanimals", "channel", "share", "video", "home", "guide"].includes(source)) {
+if (["kinologika", "iopet", "proanimals", "channel", "share", "video", "home", "guide", "diary", "shelter", "lab", "photo", "chat", "github", "app", "family"].includes(source)) {
   document.querySelector("#bot").href = "https://t.me/vetai_app_bot?startapp=src_note_" + source;
 }
 
@@ -37,3 +37,8 @@ copy.addEventListener("click", async () => {
   }
 });
 document.querySelector("#print").addEventListener("click", () => window.print());
+
+const demo = document.querySelector(".demo");
+demo.addEventListener("toggle", () => {
+  if (!demo.open) demo.querySelector("video").pause();
+});

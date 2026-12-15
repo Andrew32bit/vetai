@@ -20,6 +20,12 @@ export function visitPage(base, bot, origin) {
       <div class="intro"><div><small>Бесплатный шаблон · Без регистрации</small>
         <h1>Заметка к приёму <em>у ветеринара</em></h1>
         <p>Заполните нужные поля. Текст останется на этой странице. Скопируйте его перед закрытием вкладки.</p>
+        <details class="demo"><summary>Посмотреть пример · 19 секунд</summary>
+          <video controls playsinline preload="none" width="270" height="480" aria-label="Как составить заметку на примере корги Ричи">
+            <source src="${base}visit.mp4" type="video/mp4">
+          </video>
+          <p>Ричи, корги, 4 года. Вчера вечером и сегодня утром лизал левую переднюю лапу после прогулки. Есть видео. Что ещё записать до следующего визита?</p>
+        </details>
       </div><img src="${base}friends.svg" alt="" width="210"></div>
       <div class="workspace">
         <section class="inputs" aria-label="Наблюдения">
