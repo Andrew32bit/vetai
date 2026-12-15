@@ -11,9 +11,9 @@ from sqlalchemy import select, func, text
 from sqlalchemy.orm import selectinload
 
 from app.config import verify_admin_key
-from app.models.database import async_session, User, Pet, UsageLog, Diagnosis, ChatSession, ErrorLog, ChatFeedback, AnalyticsEvent
+from app.models.database import SignupAlert, async_session, User, Pet, UsageLog, Diagnosis, ChatSession, ErrorLog, ChatFeedback, AnalyticsEvent
 from app.services.usage_limiter import get_usage_info
-from app.services.alerting import send_new_user_alert, send_welcome_message, send_user_message
+from app.services.alerting import send_welcome_message, send_user_message
 
 router = APIRouter()
 
@@ -47,7 +47,7 @@ class RegisterRequest(BaseModel):
 # --- Endpoints ---
 
 @router.post("/auth", response_model=dict)
-async def auth_user(data: AuthRequest, tasks: BackgroundTasks, launch: dict = Depends(telegram_launch)):
+async def auth_user(data: AuthRequest, launch: dict = Depends(telegram_launch)):
     """
     Authenticate user from Telegram Mini App.
     Creates new user or updates existing one.
@@ -140,21 +140,11 @@ async def auth_user(data: AuthRequest, tasks: BackgroundTasks, launch: dict = De
                 source=source,
             )
             session.add(new_user)
+            await session.flush()
+            if data.telegram_id != 12345:
+                total = await session.scalar(select(func.count(User.id)).where(User.telegram_id != 12345))
+                session.add(SignupAlert(total=total))
             await session.commit()
-            await session.refresh(new_user)
-
-            # Count total users for alert
-            total = (await session.execute(select(func.count(User.id)))).scalar() or 0
-
-            # Slow Telegram calls must not hold up the signup response.
-            tasks.add_task(
-                send_new_user_alert,
-                first_name=data.first_name or "—",
-                username=data.username,
-                city=None,
-                language=data.language_code,
-                total_users=total,
-            )
 
             # Referral: credit the inviter (viral loop). Best-effort, never blocks signup.
             referred = False

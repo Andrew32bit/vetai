@@ -29,7 +29,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.models.database import init_db
-from app.routers import analytics, user, webhook, diagnosis, chat
+from app.routers import analytics, user, webhook, diagnosis, chat, health
 from app.telegram_auth import webhook_secret
 from app.services.hf_service import AllProvidersDownError
 from app.services.growth import parse_referrer
@@ -39,6 +39,7 @@ def _make_client():
     app = FastAPI()
     app.include_router(user.router, prefix="/api/v1/users")
     app.include_router(analytics.router, prefix="/api/v1/analytics")
+    app.include_router(health.router)
     app.include_router(webhook.router)
     app.include_router(chat.router, prefix="/chat")
     app.include_router(diagnosis.router, prefix="/diagnosis")
@@ -64,7 +65,6 @@ def signed(uid, start=None, age=0):
     return urlencode(fields)
 
 
-@patch("app.routers.user.send_new_user_alert", new=lambda **kwargs: None)
 @patch("app.routers.user.send_welcome_message", new=lambda *args: None)
 def test_referral_and_analytics_flow():
     c = _make_client()
@@ -161,6 +161,30 @@ def test_referral_and_analytics_flow():
     assert c.post("/api/v1/users/auth", json={"telegram_id": 12345, "first_name": "demo"}).is_success
     totals = c.get("/api/v1/users/admin/stats", headers=admin).json()["users"]
     assert totals["total"] == 4 and totals["excluding_demo"] == 3
+    assert not c.post("/api/v1/users/auth", json={"telegram_id": 12345, "first_name": "demo"}).json()["is_new"]
+    assert c.post("/signup-alerts/claim", headers={"relay-key":"test-key"}).status_code == 403
+    key = hmac.digest(b"test-token", b"vetai/signup-relay/v1", "sha256").hex()
+    assert c.get("/admin/signup-alerts", headers=admin).json()["pending"] == 3
+    asyncio.run(check_queue())
+    assert c.post("/signup-alerts/claim", headers={"relay-key": key}).json() == {"job":None}
+    assert c.get("/admin/signup-alerts", headers=admin).json()["sent"] == 3
+
+
+async def check_queue():
+    from app.services.signup_alerts import claim, finish
+    jobs = await asyncio.gather(*(claim() for _ in range(4)))
+    jobs = sorted([x for x in jobs if x], key=lambda x: x["total"])
+    assert [x["total"] for x in jobs] == [1, 2, 3]
+    assert set(jobs[0]) == {"total", "created", "lease"}
+    for job in jobs:
+        assert await finish(job["lease"], job["total"] != 1)
+    assert await claim() is None
+    retry = await claim(remote=True)
+    assert retry["total"] == 1 and retry["lease"] != jobs[0]["lease"]
+    assert not await finish(jobs[0]["lease"], True)
+    assert await finish(retry["lease"], True)
+    assert not await claim(remote=True)
+
 
 
 if __name__ == "__main__":

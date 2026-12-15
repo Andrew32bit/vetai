@@ -1,0 +1,98 @@
+name: VetAI signup alerts
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      setup:
+        description: Register the webhook and send one test to the owner
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: vetai-signup-alerts
+  cancel-in-progress: false
+
+jobs:
+  deliver:
+    if: github.repository == 'Andrew32bit/vetai' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Deliver pending notifications
+        env:
+          BOT_TOKEN: ${{ secrets.VETAI_TELEGRAM_BOT_TOKEN }}
+          RELAY_KEY: ${{ secrets.VETAI_SIGNUP_RELAY_KEY }}
+          SETUP: ${{ inputs.setup }}
+        shell: python
+        run: |
+          import datetime as dt
+          import hmac
+          import json
+          import os
+          import sys
+          import time
+          import urllib.request as web
+
+          class NoRedirect(web.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          client = web.build_opener(NoRedirect)
+          base = 'https://kombatdrew-vetai-backend.hf.space'
+          token = os.environ['BOT_TOKEN']
+          key = os.environ['RELAY_KEY']
+          admin = 418149698
+          if not key or not token.startswith('8517858349:'):
+              sys.exit('Configuration missing')
+
+          def post(url, payload, headers=None):
+              req = web.Request(url, data=json.dumps(payload).encode(),
+                                headers={'Content-Type':'application/json', **(headers or {})})
+              try:
+                  with client.open(req, timeout=20) as res:
+                      return json.load(res)
+              except Exception as exc:
+                  # An exception may contain a Telegram URL including the token.
+                  sys.exit(f'Request failed: {type(exc).__name__} {getattr(exc, "code", "")}')
+
+          def telegram(method, **params):
+              response = post('https://api.telegram.org/bot' + token + '/' + method, params)
+              if not response.get('ok'):
+                  sys.exit('Telegram rejected request')
+              return response['result']
+
+          def notify(text):
+              result = telegram('sendMessage', chat_id=admin, text=text)
+              if result['chat']['id'] != admin or not result.get('message_id'):
+                  sys.exit('Message not confirmed')
+
+          if os.environ.get('SETUP') == 'true':
+              if telegram('getMe')['username'].lower() != 'vetai_app_bot':
+                  sys.exit('Unexpected bot')
+              url = base + '/webhook'
+              current = telegram('getWebhookInfo')['url']
+              if current and current != url:
+                  sys.exit('Unexpected webhook, inspect before changing it')
+              secret = hmac.digest(token.encode(), b'vetai/telegram-webhook', 'sha256').hex()
+              telegram('setWebhook', url=url, secret_token=secret, drop_pending_updates=False)
+              if telegram('getWebhookInfo')['url'] != url:
+                  sys.exit('Webhook verification failed')
+              print('Verified VetAI webhook')
+              notify('🐾 VetAI · Проверка уведомлений о регистрациях. Доставка работает. Тестовая запись не создавалась.')
+              print('Telegram confirmed test delivery to owner')
+
+          for _ in range(25):
+              job = post(base + '/signup-alerts/claim', {}, {'relay-key': key})['job']
+              if not job:
+                  print('Registration queue drained')
+                  break
+              created = dt.datetime.fromisoformat(job['created'].replace('Z', '+00:00'))
+              local = created.astimezone(dt.timezone(dt.timedelta(hours=3)))
+              total = int(job['total'])
+              message = f'🐾 VetAI · Новый пользователь №{total}\\n{local:%d.%m.%Y %H:%M} МСК'
+              if total in (10, 25, 50, 100, 200, 500, 1000):
+                  message += '\\n🎉 Достигнут новый рубеж!'
+              notify(message)
+              post(base + '/signup-alerts/ack', {}, {'relay-key':key, 'lease':job['lease']})
+              time.sleep(1.1)

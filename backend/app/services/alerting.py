@@ -5,6 +5,8 @@ Rate-limited to avoid spam. Errors also saved to DB.
 """
 
 import time
+import asyncio
+from html import escape
 import logging
 import urllib.request
 import json
@@ -13,10 +15,6 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 
 # Traffic milestone tracking
-_milestones_sent: set[int] = set()
-MILESTONES = [10, 25, 50, 100, 200, 500, 1000]
-
-
 async def log_error_to_db(
     error_type: str,
     message: str,
@@ -65,6 +63,14 @@ def send_alert(
     if not _should_alert(error_key):
         return
 
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return _send_alert(error_type, error_message, user_telegram_id, feature, extra)
+    loop.run_in_executor(None, _send_alert, error_type, error_message, user_telegram_id, feature, extra)
+
+
+def _send_alert(error_type, error_message, user_telegram_id, feature, extra):
     settings = get_settings()
     if not settings.TELEGRAM_BOT_TOKEN:
         logger.warning("Cannot send alert: TELEGRAM_BOT_TOKEN not set")
@@ -77,9 +83,9 @@ def send_alert(
         parts.append(f"<b>Фича:</b> {feature}")
     if user_telegram_id:
         parts.append(f"<b>Юзер:</b> {user_telegram_id}")
-    parts.append(f"<b>Ошибка:</b> <code>{error_message[:500]}</code>")
+    parts.append(f"<b>Ошибка:</b> <code>{escape(error_message[:500])}</code>")
     if extra:
-        parts.append(f"<b>Детали:</b> {extra}")
+        parts.append(f"<b>Детали:</b> {escape(extra)}")
     parts.append(f"<b>Время:</b> {time.strftime('%H:%M:%S %d.%m.%Y')}")
 
     text = "\n".join(parts)
@@ -100,115 +106,6 @@ def send_alert(
         logger.error(f"Failed to send alert: {e}")
 
 
-def send_new_user_alert(
-    first_name: str,
-    username: str | None,
-    city: str | None,
-    language: str | None,
-    total_users: int,
-):
-    """Alert admin about new user registration."""
-    settings = get_settings()
-    if not settings.TELEGRAM_BOT_TOKEN:
-        return
-
-    user_str = f"@{username}" if username else first_name
-    city_str = city or "—"
-    lang_str = language or "—"
-
-    text = (
-        f"👤 <b>Новый пользователь #{total_users}</b>\n"
-        f"<b>Имя:</b> {first_name}\n"
-        f"<b>Username:</b> {user_str}\n"
-        f"<b>Город:</b> {city_str}\n"
-        f"<b>Язык:</b> {lang_str}\n"
-        f"<b>Время:</b> {time.strftime('%H:%M:%S %d.%m.%Y')}"
-    )
-
-    try:
-        data = json.dumps({
-            "chat_id": settings.ADMIN_TELEGRAM_ID,
-            "text": text,
-            "parse_mode": "HTML",
-        }).encode()
-        req = urllib.request.Request(
-            f"https://api.telegram.org/bot{settings.TELEGRAM_BOT_TOKEN}/sendMessage",
-            data=data,
-            headers={"Content-Type": "application/json"},
-        )
-        urllib.request.urlopen(req, timeout=15)
-        logger.info(f"New user alert sent: {first_name} ({username})")
-    except Exception as e:
-        logger.error(f"Failed to send new user alert: {e}")
-
-    # Check milestones (persisted via error_log to survive restarts)
-    for m in MILESTONES:
-        if total_users >= m and m not in _milestones_sent:
-            _milestones_sent.add(m)
-            if not _milestone_already_sent(m):
-                _send_milestone_alert(m, total_users)
-
-
-def _milestone_already_sent(milestone: int) -> bool:
-    """Check if milestone alert was already sent (persisted in error_log)."""
-    try:
-        import sqlite3
-        settings = get_settings()
-        db_path = settings.DATABASE_URL.replace("sqlite+aiosqlite:///", "")
-        conn = sqlite3.connect(db_path)
-        cur = conn.execute(
-            "SELECT COUNT(*) FROM error_log WHERE error_type = 'milestone' AND message = ?",
-            (str(milestone),)
-        )
-        exists = cur.fetchone()[0] > 0
-        conn.close()
-        return exists
-    except Exception as e:
-        logger.error(f"Failed to check milestone: {e}")
-        return False
-
-
-def _send_milestone_alert(milestone: int, total: int):
-    """Alert admin about user milestone."""
-    settings = get_settings()
-    if not settings.TELEGRAM_BOT_TOKEN:
-        return
-
-    text = f"🎉 <b>Milestone!</b> Уже <b>{total}</b> пользователей! (порог: {milestone})"
-
-    try:
-        data = json.dumps({
-            "chat_id": settings.ADMIN_TELEGRAM_ID,
-            "text": text,
-            "parse_mode": "HTML",
-        }).encode()
-        req = urllib.request.Request(
-            f"https://api.telegram.org/bot{settings.TELEGRAM_BOT_TOKEN}/sendMessage",
-            data=data,
-            headers={"Content-Type": "application/json"},
-        )
-        urllib.request.urlopen(req, timeout=5)
-        # Persist milestone to DB so it won't resend after restart
-        try:
-            import sqlite3
-            db_path = settings.DATABASE_URL.replace("sqlite+aiosqlite:///", "")
-            conn = sqlite3.connect(db_path)
-            conn.execute(
-                "INSERT INTO error_log (error_type, message, feature) VALUES ('milestone', ?, 'alert')",
-                (str(milestone),)
-            )
-            conn.commit()
-            conn.close()
-        except Exception:
-            pass
-    except Exception as e:
-        logger.error(f"Failed to send milestone alert: {e}")
-
-
-# --- User-facing messages ---
-
-# Versioned URL busts Telegram's aggressive Mini App cache on each release.
-# Bump ?v= when the frontend ships a new version so clients load fresh.
 MINIAPP_URL = "https://andrew32bit.github.io/vetai/?v=150"
 
 # Rate limit for broadcasts: max 1 per hour

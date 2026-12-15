@@ -62,7 +62,7 @@ def _parse_json_response(text: str) -> dict | None:
 
 def _get_client() -> Groq:
     settings = get_settings()
-    return Groq(api_key=settings.GROQ_API_KEY)
+    return Groq(api_key=settings.GROQ_API_KEY, timeout=25, max_retries=0)
 
 
 def _get_claude_client():
@@ -194,7 +194,7 @@ async def get_chat_response(
     try:
         client = _get_client()
         full_messages = [{"role": "system", "content": system_prompt}] + messages
-        response = client.chat.completions.create(
+        response = await asyncio.to_thread(client.chat.completions.create,
             model=settings.GROQ_CHAT_MODEL,
             messages=full_messages,
             max_tokens=1024,
@@ -551,7 +551,7 @@ async def _groq_vision(
     for attempt in range(3):
         try:
             client = _get_client()
-            response = client.chat.completions.create(
+            response = await asyncio.to_thread(client.chat.completions.create,
                 model=settings.GROQ_VISION_MODEL,
                 messages=[
                     {

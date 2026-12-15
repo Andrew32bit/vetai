@@ -232,3 +232,17 @@ class PendingAttribution(Base):
     telegram_id = Column(Integer, unique=True, nullable=False, index=True)
     source = Column(String(40), nullable=False)  # "src_<channel>" | "referral"
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class SignupAlert(Base):
+    """Outbox record written in the same transaction as the first login."""
+    __tablename__ = "signup_alerts"
+
+    id = Column(Integer, primary_key=True)
+    total = Column(Integer, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    next_try = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+    lease = Column(String(64), unique=True)
+    lease_until = Column(DateTime)
+    attempts = Column(Integer, nullable=False, default=0)
+    sent_at = Column(DateTime)

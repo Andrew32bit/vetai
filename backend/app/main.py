@@ -62,6 +62,9 @@ async def startup():
     asyncio.create_task(_keep_alive())
     asyncio.create_task(_reminder_loop())
     asyncio.create_task(_ensure_webhook())
+    if settings.TELEGRAM_BOT_TOKEN:
+        from app.services.signup_alerts import deliver
+        asyncio.create_task(deliver())
 
 
 def _public_base_url() -> str:
@@ -111,6 +114,12 @@ def _register_webhook():
         return False
 
 
+def _ping(url):
+    import urllib.request
+    with urllib.request.urlopen(url, timeout=10):
+        pass
+
+
 async def _keep_alive():
     """Ping self every 10 min to prevent free tier from sleeping."""
     import asyncio
@@ -125,7 +134,7 @@ async def _keep_alive():
     while True:
         await asyncio.sleep(600)  # 10 minutes
         try:
-            urllib.request.urlopen(url, timeout=10)
+            await asyncio.to_thread(_ping, url)
         except Exception as e:
             logger.debug(f"Keep-alive ping failed: {e}")
 

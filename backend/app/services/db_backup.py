@@ -5,6 +5,9 @@ Fallback: HuggingFace Hub if Cosmos not configured.
 """
 
 import os
+import sqlite3
+import tempfile
+from contextlib import closing
 import base64
 import asyncio
 import logging
@@ -60,7 +63,25 @@ async def restore_db():
         logger.info(f"No HF backup found, starting fresh: {e}")
 
 
+_backup_lock = asyncio.Lock()
+
+
 async def backup_db():
+    async with _backup_lock:
+        await asyncio.to_thread(_snapshot_and_upload)
+
+
+def _snapshot_and_upload():
+    if not os.path.exists(DB_PATH):
+        return
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "vetai.db")
+        with closing(sqlite3.connect(DB_PATH)) as src, closing(sqlite3.connect(path)) as dst:
+            src.backup(dst)
+        _upload_snapshot(path)
+
+
+def _upload_snapshot(path):
     """Upload DB to Cosmos DB."""
     if not os.path.exists(DB_PATH):
         return
@@ -68,7 +89,7 @@ async def backup_db():
     # Try Cosmos DB
     if os.environ.get("COSMOS_ENDPOINT") and os.environ.get("COSMOS_KEY"):
         try:
-            with open(DB_PATH, "rb") as f:
+            with open(path, "rb") as f:
                 db_bytes = f.read()
 
             from azure.cosmos import CosmosClient
@@ -95,7 +116,7 @@ async def backup_db():
             from huggingface_hub import HfApi
             api = HfApi(token=settings.HF_API_TOKEN)
             api.upload_file(
-                path_or_fileobj=DB_PATH,
+                path_or_fileobj=path,
                 path_in_repo="vetai.db",
                 repo_id="kombatDrew/vetai-data",
                 repo_type="dataset",
