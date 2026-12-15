@@ -207,3 +207,62 @@ async def funnel(admin_key: str = Header(...), days: int = 7):
             "failed": notif_failed,
         },
     }
+
+
+@router.get("/daily")
+async def daily_report(admin_key: str = Header("")):
+    """Full Moscow calendar days, plus the current partial day. Counts only."""
+    from collections import Counter
+    from app.models.database import BotStatusChange
+
+    if not verify_admin_key(admin_key):
+        raise HTTPException(403, "Forbidden")
+
+    offset = timedelta(hours=3)
+    now = datetime.utcnow()
+    today = (now + offset).date()
+    midnight = datetime.combine(today, datetime.min.time()) - offset
+    day = timedelta(days=1)
+    async with async_session() as session:
+        async def period(start, end):
+            def within(column):
+                return (column >= start) & (column < end)
+
+            sources = Counter()
+            for source, count in await session.execute(
+                select(User.source, func.count()).where(
+                    User.telegram_id != 12345, within(User.created_at)
+                ).group_by(User.source)
+            ):
+                sources[source or "organic"] += count
+            active, requests = (await session.execute(
+                select(func.count(func.distinct(UsageLog.user_id)), func.count(UsageLog.id))
+                .select_from(UsageLog).join(User, UsageLog.user_id == User.id)
+                .where(User.telegram_id != 12345, within(UsageLog.used_at))
+            )).one()
+            opens, visitors, failures = (await session.execute(
+                select(
+                    func.count().filter(AnalyticsEvent.event == "app_open"),
+                    func.count(func.distinct(AnalyticsEvent.telegram_id)).filter(AnalyticsEvent.event == "app_open"),
+                    func.count().filter(AnalyticsEvent.event == "ai_failure"),
+                ).where(AnalyticsEvent.telegram_id != 12345, within(AnalyticsEvent.created_at))
+            )).one()
+            blocks, unblocks = (await session.execute(
+                select(func.count().filter(BotStatusChange.blocked.is_(True)),
+                       func.count().filter(BotStatusChange.blocked.is_(False)))
+                .where(within(BotStatusChange.changed_at))
+            )).one()
+            return dict(start_msk=(start + offset).date(), registrations=sum(sources.values()),
+                        sources=sources, opens=opens, unique_openers=visitors, active=active,
+                        requests=requests, ai_failures=failures, blocks=blocks, unblocks=unblocks)
+
+        total = await session.scalar(select(func.count(User.id)).where(User.telegram_id != 12345))
+        return {
+            "as_of_msk": (now + offset).isoformat(timespec="seconds"),
+            "accounts": total,
+            "today_so_far": await period(midnight, now),
+            "yesterday": await period(midnight - day, midnight),
+            "day_before": await period(midnight - 2*day, midnight - day),
+            "last_7_complete_days": await period(midnight - 7*day, midnight),
+            "previous_7_days": await period(midnight - 14*day, midnight - 7*day),
+        }

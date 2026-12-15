@@ -246,3 +246,11 @@ class SignupAlert(Base):
     lease_until = Column(DateTime)
     attempts = Column(Integer, nullable=False, default=0)
     sent_at = Column(DateTime)
+
+
+class BotStatusChange(Base):
+    """Deduplicate webhook retries without storing account identifiers."""
+    __tablename__ = "bot_status_changes"
+    update_id = Column(Integer, primary_key=True, autoincrement=False)
+    blocked = Column(Boolean, nullable=False)
+    changed_at = Column(DateTime, nullable=False, index=True)

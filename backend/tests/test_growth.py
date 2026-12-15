@@ -159,6 +159,30 @@ def test_referral_and_analytics_flow():
     assert c.post("/api/v1/users/auth", json={"telegram_id": 12345, "first_name": "demo"}).is_success
     totals = c.get("/api/v1/users/admin/stats", headers=admin).json()["users"]
     assert totals["total"] == 4 and totals["excluding_demo"] == 3
+    from datetime import datetime, timedelta, timezone
+    msk = timezone(timedelta(hours=3))
+    midnight = datetime.now(msk).replace(hour=0, minute=0, second=0, microsecond=0)
+    change = {"update_id": 771, "my_chat_member": {
+        "chat": {"type": "private"}, "date": int(midnight.timestamp()) - 1,
+        "old_chat_member": {"status": "member"}, "new_chat_member": {"status": "kicked"},
+    }}
+    assert c.post("/webhook", json=change).status_code == 403
+    secret = {"X-Telegram-Bot-Api-Secret-Token": webhook_secret()}
+    for _ in range(2):
+        assert c.post("/webhook", json=change, headers=secret).is_success
+    change["update_id"] += 1
+    change["my_chat_member"].update(date=int(midnight.timestamp()),
+                                    old_chat_member={"status":"kicked"}, new_chat_member={"status":"member"})
+    assert c.post("/webhook", json=change, headers=secret).is_success
+    assert c.get("/api/v1/analytics/daily").status_code == 403
+    report = c.get("/api/v1/analytics/daily", headers=admin).json()
+    assert report["accounts"] == 3
+    assert report["yesterday"]["blocks"] == report["last_7_complete_days"]["blocks"] == 1
+    assert report["yesterday"]["unblocks"] == 0
+    assert report["today_so_far"]["unblocks"] == 1
+    assert report["today_so_far"]["registrations"] == 3
+    assert report["today_so_far"]["active"] == 1
+    assert report["today_so_far"]["unique_openers"] == 1
     assert not c.post("/api/v1/users/auth", json={"telegram_id": 12345, "first_name": "demo"}).json()["is_new"]
     assert c.post("/signup-alerts/claim", headers={"relay-key":"test-key"}).status_code == 403
     key = hmac.digest(b"test-token", b"vetai/signup-relay/v1", "sha256").hex()

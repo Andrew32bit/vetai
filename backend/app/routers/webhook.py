@@ -129,6 +129,22 @@ async def telegram_webhook(request: Request):
     except Exception:
         return {"ok": True}
 
+    change = data.get("my_chat_member")
+    if change and change.get("chat", {}).get("type") == "private":
+        from datetime import datetime
+        from sqlalchemy.dialects.sqlite import insert
+        from app.models.database import BotStatusChange, async_session
+        status = change["new_chat_member"]["status"]
+        previous = change["old_chat_member"]["status"]
+        if (previous, status) in (("member", "kicked"), ("kicked", "member")):
+            async with async_session() as session:
+                await session.execute(insert(BotStatusChange).values(
+                    update_id=data["update_id"], blocked=status == "kicked",
+                    changed_at=datetime.utcfromtimestamp(change["date"]),
+                ).on_conflict_do_nothing(index_elements=["update_id"]))
+                await session.commit()
+        return {"ok": True}
+
     message = data.get("message")
     if not message:
         return {"ok": True}
