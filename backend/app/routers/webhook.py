@@ -163,7 +163,12 @@ async def telegram_webhook(request: Request):
     language = "ru" if lang.startswith("ru") else "en"
 
     # Handle /start command
-    if text.startswith("/start"):
+    if re.fullmatch(r"/start(?:@vetai_app_bot)?", text.split(maxsplit=1)[0] if text.strip() else "", re.I):
+        from app.services.entries import record_start
+        try:
+            await record_start(data.get("update_id"), user.get("id"), message.get("date"))
+        except Exception as exc:
+            logger.warning("Start counter unavailable (%s)", type(exc).__name__)
         # Capture acquisition source from deep-link param: /start src_<channel> or /start ref_<id>
         parts = text.split(maxsplit=1)
         param = parts[1].strip().lower() if len(parts) > 1 else ""

@@ -145,6 +145,8 @@ def test_referral_and_analytics_flow():
     with patch.object(diagnosis, "interpret_lab_results_image", side_effect=AllProvidersDownError):
         assert c.post("/diagnosis/lab-results", files={"file":("x.jpg", b"test")}).status_code == 503
         assert c.post("/diagnosis/lab-results", files={"file":("x.pdf", b"bad")}).status_code == 422
+    with patch.object(diagnosis, "interpret_lab_results_image", return_value={"unreadable": True}):
+        assert c.post("/diagnosis/lab-results", files={"file":("wrong.jpg", b"test")}).status_code == 422
     assert c.get("/api/v1/users/me").json()["usage_today"] == 0
 
     from app.services.usage_limiter import increment
@@ -174,8 +176,26 @@ def test_referral_and_analytics_flow():
     change["my_chat_member"].update(date=int(midnight.timestamp()),
                                     old_chat_member={"status":"kicked"}, new_chat_member={"status":"member"})
     assert c.post("/webhook", json=change, headers=secret).is_success
+    # The public counter accepts only aggregate signals, never signup or AI-success events.
+    public = TestClient(c.app)
+    origin = {"Origin": "https://andrew32bit.github.io"}
+    path = "/api/v1/analytics/entry/"
+    assert public.post(path+"site_view").status_code == 403
+    assert public.post(path+"ai_success", headers=origin).status_code == 403
+    for event in ["site_view", "site_view", "bot_click", "launch", "login_error"]:
+        assert public.post(path+event, headers=origin).status_code == 204
+    for index,uid in enumerate([300,400,400,12345,418149698]):
+        start = {"update_id": 900+index, "message":{"chat":{"type":"private","id":uid},
+                 "from":{"id":uid},"text":"/start","date":int(time.time())}}
+        for _ in range(2):
+            assert public.post("/webhook", json=start,headers=secret).is_success
     assert c.get("/api/v1/analytics/daily").status_code == 403
     report = c.get("/api/v1/analytics/daily", headers=admin).json()
+    entry = report["today_so_far"]["entry"]
+    assert entry["site_view"] == 2 and entry["bot_click"] == entry["launch"] == entry["login_error"] == 1
+    assert entry["external_openers"] == entry["openers_without_pet_now"] == 1
+    assert entry["bot_starters"] == 2 and entry["starters_without_account_now"] == 1
+    assert entry["pet_profiles_started"] == 1
     assert report["accounts"] == 3
     assert report["yesterday"]["blocks"] == report["last_7_complete_days"]["blocks"] == 1
     assert report["yesterday"]["unblocks"] == 0

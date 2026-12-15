@@ -82,6 +82,7 @@ function head(page, base) {
     <link rel="canonical" href="${canonical}">
     <link rel="icon" href="${base}vetai.png">
     <link rel="stylesheet" href="${base}site.css">
+    <script defer src="${base}entry.js"></script>
     <meta property="og:type" content="${page.slug && page !== visit ? "article" : "website"}">
     <meta property="og:locale" content="ru_RU">
     <meta property="og:url" content="${canonical}">

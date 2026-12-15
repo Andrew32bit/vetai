@@ -164,19 +164,19 @@ async def analyze_photo(
             confidence = float(result.get("confidence", 0.9))
             if language == "en":
                 resp = PhotoDiagnosisResponse(
-                    condition="healthy",
+                    condition="No clear changes visible",
                     confidence=confidence,
                     severity="low",
-                    description="The animal in the photo appears healthy, no visible problems detected.",
+                    description="No clear changes are visible in this image. A single image cannot establish health.",
                     recommendation="If something concerns you, try uploading a close-up photo of the problem area.",
                     should_visit_vet=False,
                 )
             else:
                 resp = PhotoDiagnosisResponse(
-                    condition="здоров",
+                    condition="Явных изменений не видно",
                     confidence=confidence,
                     severity="низкая",
-                    description="На фото животное выглядит здоровым, видимых проблем не обнаружено.",
+                    description="На этом снимке явных изменений не видно. По одному фото нельзя судить о здоровье питомца.",
                     recommendation="Если вас что-то беспокоит, попробуйте загрузить фото проблемного участка крупным планом.",
                     should_visit_vet=False,
                 )
@@ -300,6 +300,8 @@ async def analyze_lab_results(
             content_type=content_type,
             language=language,
         )
+        if result.get("unreadable"):
+            raise HTTPException(422, "Не удалось распознать бланк или снимок")
         await increment(x_telegram_id, "lab", provider=hf_service.last_provider)
 
         response = LabResultsResponse(
@@ -329,6 +331,8 @@ async def analyze_lab_results(
 
         return response
 
+    except HTTPException:
+        raise
     except AllProvidersDownError:
         logger.error("All AI providers are down (lab)")
         await log_error_to_db("all_providers_down", "Groq и Claude оба недоступны", feature="lab", telegram_id=x_telegram_id)

@@ -68,7 +68,7 @@ const translations = {
     photoNoAnimalDesc: "Пожалуйста, загрузите фото вашего питомца",
     photoUrgent: "Срочно",
     photoAttention: "Внимание",
-    photoNormal: "Норма",
+    photoNormal: "Низкая срочность",
     photoConfidence: "Уверенность",
     // Hints
     hints: [
@@ -83,12 +83,15 @@ const translations = {
 
     // LabResultsPage
     labTitle: "Анализы и снимки",
-    labSubtitle: "Загрузите фото анализов, УЗИ, рентген или МРТ. AI расшифрует и найдёт отклонения.",
+    labSubtitle: "Загрузите бланк или снимок. В PDF читается только первая страница. Закройте личные данные.",
     labFilePrompt: "Фото, PDF анализов или снимок УЗИ/рентген",
     labRecognizing: "Распознаём...",
     labDecode: "Расшифровать",
     labLimitExhausted: "Дневной лимит исчерпан. Попробуйте завтра.",
-    labAnomalies: "Отклонения",
+    labValues: "Распознанные строки",
+    labCompare: "Сверьте цифры и единицы с бланком. Автоматически сравниваем только числа с двумя явными границами в той же строке.",
+    labUnreadable: "Не удалось прочитать бланк или снимок. Проверьте файл и попробуйте ещё раз.",
+    labAnomalies: "За пределами интервала на бланке",
     labDiagnosis: "Предварительный диагноз",
     labConclusion: "Заключение AI",
     labDisclaimer: "Результаты AI носят предварительный характер. Обратитесь к ветеринарному врачу для точного диагноза.",
@@ -104,7 +107,7 @@ const translations = {
     historyEmergency: "Экстренно",
     historyUrgent: "Срочно",
     historyAttention: "Внимание",
-    historyNormal: "Норма",
+    historyNormal: "Низкая срочность",
     historyDescription: "Описание:",
     historyRecommendation: "Рекомендация:",
     historyConfidence: "Уверенность:",
@@ -205,7 +208,7 @@ const translations = {
     photoNoAnimalDesc: "Please upload a photo of your pet",
     photoUrgent: "Urgent",
     photoAttention: "Attention",
-    photoNormal: "Normal",
+    photoNormal: "Low urgency",
     photoConfidence: "Confidence",
     // Hints
     hints: [
@@ -220,12 +223,15 @@ const translations = {
 
     // LabResultsPage
     labTitle: "Lab Results & Scans",
-    labSubtitle: "Upload lab results, ultrasound, X-ray, or MRI. AI will interpret and find anomalies.",
+    labSubtitle: "Upload a report or scan. Only the first PDF page is read. Remove personal details.",
     labFilePrompt: "Photo, PDF of lab results or ultrasound/X-ray scan",
     labRecognizing: "Recognizing...",
     labDecode: "Interpret",
     labLimitExhausted: "Daily limit exhausted. Try again tomorrow.",
-    labAnomalies: "Anomalies",
+    labValues: "Recognized rows",
+    labCompare: "Check values and units against the report. Only numeric results with two explicit bounds in the same row are compared.",
+    labUnreadable: "Could not read the report or scan. Check the file and try again.",
+    labAnomalies: "Outside the printed range",
     labDiagnosis: "Preliminary Diagnosis",
     labConclusion: "AI Conclusion",
     labDisclaimer: "AI results are preliminary. Consult a veterinarian for an accurate diagnosis.",
@@ -241,7 +247,7 @@ const translations = {
     historyEmergency: "Emergency",
     historyUrgent: "Urgent",
     historyAttention: "Attention",
-    historyNormal: "Normal",
+    historyNormal: "Low urgency",
     historyDescription: "Description:",
     historyRecommendation: "Recommendation:",
     historyConfidence: "Confidence:",

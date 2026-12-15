@@ -173,7 +173,7 @@ def test_photo_groq_primary_falls_back_to_claude_without_retrying_hard_error():
 
 def test_lab_uses_claude_by_default():
     groq = FakeGroq(reply='{"summary": "groq"}')
-    claude = FakeClaude([_text('{"extracted_text": "t", "parsed_values": {}, "anomalies": [], "summary": "s"}')])
+    claude = FakeClaude([_text('{"kind":"lab","rows":[{"name":"HGB","value":"123"}],"extracted_text":"t","summary":"s"}')])
     _install(groq, claude)
 
     result = asyncio.run(hf_service.interpret_lab_results_image(b"\xff\xd8fakejpeg", "собака"))
@@ -181,6 +181,23 @@ def test_lab_uses_claude_by_default():
     assert result["summary"] == "s"
     assert hf_service.last_provider == "claude"
     assert groq.calls == 0
+
+
+def test_compare_only_explicit_same_row_intervals():
+    from app.services.lab_values import read_rows
+    rows = [{"name": "A", "value": v, "reference": ref} for v,ref in [
+        ("5,50","5.50 – 19.5"),("19.5","5.5-19.5"),("6.8",""),("3","8-2"),
+        ("<1","2-4"),("10","<9"),("1.2","1.21 - 5.3"),("6,02","1,5—6,01")]]
+    values, outside = read_rows(rows, "ru")
+    assert len(values) == 8 and len(outside) == 2
+    assert "ниже" in outside[0] and "выше" in outside[1]
+    assert read_rows([{"value":"10","name":"B"}], "en")[1] == []
+
+
+def test_unrelated_lab_document_not_used_as_a_report():
+    for text in ['{"kind":"other","summary":"list"}', 'not json', '{"kind":"lab","rows":[],"summary":"ok"}']:
+        _install(FakeGroq(), FakeClaude([_text(text)]))
+        assert asyncio.run(hf_service.interpret_lab_results_image(b"fake", "cat"))["unreadable"]
 
 
 if __name__ == "__main__":

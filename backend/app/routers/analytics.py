@@ -15,8 +15,9 @@ from fastapi import Depends, APIRouter, Header, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select, func
 
-from app.config import verify_admin_key
-from app.models.database import async_session, AnalyticsEvent, User, UsageLog, Referral
+from app.config import verify_admin_key, get_settings
+from app.services.entries import start_key
+from app.models.database import BotStart, EntryCount, Pet, async_session, AnalyticsEvent, User, UsageLog, Referral
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -78,6 +79,23 @@ async def track_event(ev: EventIn, uid: int = Depends(telegram_id)):
         return {"ok": False}
 
     return {"ok": True, "stored": True}
+
+
+ENTRY_EVENTS = {"site_view", "bot_click", "launch", "login_error"}
+
+
+@router.post("/entry/{event}", status_code=204)
+async def record_entry(event: str, origin: str = Header("")):
+    """Anonymous, unverified counters only. Never used for attribution, rewards or accounts."""
+    from sqlalchemy.dialects.sqlite import insert
+    if origin != "https://andrew32bit.github.io" or event not in ENTRY_EVENTS:
+        raise HTTPException(403, "Unknown entry")
+    day = (datetime.utcnow() + timedelta(hours=3)).date().isoformat()
+    query = insert(EntryCount).values(day=day, event=event, total=1)
+    async with async_session() as session:
+        await session.execute(query.on_conflict_do_update(
+            index_elements=["day", "event"], set_={"total": EntryCount.total + 1}))
+        await session.commit()
 
 
 @router.get("/public-stats")
@@ -224,10 +242,34 @@ async def daily_report(admin_key: str = Header("")):
     midnight = datetime.combine(today, datetime.min.time()) - offset
     day = timedelta(days=1)
     async with async_session() as session:
+        # Compare short-lived /start pseudonyms with current accounts without returning IDs.
+        owner = get_settings().ADMIN_TELEGRAM_ID
+        registered = {start_key(uid) for uid in await session.scalars(select(User.telegram_id))}
         async def period(start, end):
             def within(column):
                 return (column >= start) & (column < end)
 
+            first_day = (start + offset).date().isoformat()
+            last_day = (end - timedelta(microseconds=1) + offset).date().isoformat()
+            entry = {key: 0 for key in sorted(ENTRY_EVENTS)}
+            for event, total in await session.execute(
+                select(EntryCount.event, func.sum(EntryCount.total)).where(
+                    EntryCount.day.between(first_day, last_day)).group_by(EntryCount.event)
+            ):
+                entry[event] = total
+            starters = set(await session.scalars(select(BotStart.visitor).where(within(BotStart.started_at))))
+            entry["bot_starters"] = len(starters)
+            entry["starters_without_account_now"] = len(starters - registered)
+            external = select(AnalyticsEvent.telegram_id).where(
+                AnalyticsEvent.event == "app_open", within(AnalyticsEvent.created_at),
+                AnalyticsEvent.telegram_id.not_in([owner, 12345])).distinct().subquery()
+            entry["external_openers"] = await session.scalar(select(func.count()).select_from(external))
+            entry["openers_without_pet_now"] = await session.scalar(
+                select(func.count()).select_from(external).join(User, User.telegram_id == external.c.telegram_id)
+                .where(~User.pets.any()))
+            entry["pet_profiles_started"] = await session.scalar(
+                select(func.count(func.distinct(Pet.user_id))).join(User, User.id == Pet.user_id)
+                .where(within(Pet.created_at), User.telegram_id.not_in([owner,12345])))
             sources = Counter()
             for source, count in await session.execute(
                 select(User.source, func.count()).where(
@@ -253,11 +295,17 @@ async def daily_report(admin_key: str = Header("")):
                 .where(within(BotStatusChange.changed_at))
             )).one()
             return dict(start_msk=(start + offset).date(), registrations=sum(sources.values()),
-                        sources=sources, opens=opens, unique_openers=visitors, active=active,
+                        entry=entry, sources=sources, opens=opens, unique_openers=visitors, active=active,
                         requests=requests, ai_failures=failures, blocks=blocks, unblocks=unblocks)
 
         total = await session.scalar(select(func.count(User.id)).where(User.telegram_id != 12345))
+        no_pet = await session.scalar(select(func.count(User.id)).where(
+            User.telegram_id.not_in([owner, 12345]), ~User.pets.any()))
+        last_external = await session.scalar(select(func.max(User.last_login)).where(
+            User.telegram_id.not_in([owner, 12345])))
         return {
+            "external_accounts_without_pet": no_pet,
+            "last_external_login_msk": (last_external + offset).isoformat(timespec="seconds") if last_external else None,
             "as_of_msk": (now + offset).isoformat(timespec="seconds"),
             "accounts": total,
             "today_so_far": await period(midnight, now),

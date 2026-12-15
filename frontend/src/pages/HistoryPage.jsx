@@ -1,3 +1,4 @@
+import LabValues from "../components/LabValues";
 import { apiFetch } from "../api";
 import { useState, useEffect } from "react";
 import { Camera, FileText, MessageCircle, Clock } from "lucide-react";
@@ -109,10 +110,7 @@ export default function HistoryPage() {
                   {result.recommendation && (
                     <div><span className="font-medium text-gray-500">{t("historyRecommendation")}</span> {result.recommendation}</div>
                   )}
-                  {result.confidence != null && (
-                    <div><span className="font-medium text-gray-500">{t("historyConfidence")}</span> {Math.round(result.confidence * 100)}%</div>
-                  )}
-                  {/* Lab results */}
+                  <LabValues values={result.parsed_values} />
                   {result.summary && (
                     <div><span className="font-medium text-gray-500">{t("historySummary")}</span> {result.summary}</div>
                   )}

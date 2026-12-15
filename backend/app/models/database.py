@@ -254,3 +254,19 @@ class BotStatusChange(Base):
     update_id = Column(Integer, primary_key=True, autoincrement=False)
     blocked = Column(Boolean, nullable=False)
     changed_at = Column(DateTime, nullable=False, index=True)
+
+
+class BotStart(Base):
+    """Short-lived pseudonyms for private /start updates, excluding owner and demo."""
+    __tablename__ = "bot_start"
+    update_id = Column(Integer, primary_key=True, autoincrement=False)
+    visitor = Column(String(64), nullable=False)
+    started_at = Column(DateTime, nullable=False, index=True)
+
+
+class EntryCount(Base):
+    """One aggregate per Moscow date and allowlisted event."""
+    __tablename__ = "entry_counts"
+    day = Column(String(10), primary_key=True)
+    event = Column(String(24), primary_key=True)
+    total = Column(Integer, nullable=False)

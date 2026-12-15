@@ -1,3 +1,4 @@
+import LabValues from "../components/LabValues";
 import { apiFetch } from "../api";
 import { useState, useRef } from "react";
 import { FileText, Upload, Loader2, Share2 } from "lucide-react";
@@ -14,7 +15,7 @@ export default function LabResultsPage() {
 
   const handleFile = (e) => {
     const f = e.target.files[0];
-    if (f) { setFile(f); setResult(null); }
+    if (f) { setFile(f); setResult(null); setLimitError(null); }
   };
 
   const [limitError, setLimitError] = useState(null);
@@ -52,7 +53,7 @@ export default function LabResultsPage() {
     } catch (err) {
       console.error(err);
       const isServerDown = err.message?.includes("Failed to fetch") || err.message?.includes("NetworkError") || err.message?.includes("503");
-      setLimitError(err.message === "HTTP 422" ? "Не удалось прочитать файл. Пришлите фото бланка." : isServerDown ? t("serverOverloaded") : t("chatError"));
+      setLimitError(err.message === "HTTP 422" ? t("labUnreadable") : isServerDown ? t("serverOverloaded") : t("chatError"));
       track("ai_failure", { feature: "lab", reason: isServerDown ? "server_down" : "error" });
     } finally {
       setLoading(false);
@@ -104,11 +105,12 @@ export default function LabResultsPage() {
 
       {result && (
         <div className="mt-4 space-y-3">
+          <LabValues values={result.parsed_values} />
           {result.anomalies?.length > 0 && (
             <div className="p-4 rounded-2xl bg-red-50 border border-red-100">
               <div className="font-bold text-red-600 mb-2">{t("labAnomalies")}</div>
               {result.anomalies.map((a, i) => (
-                <div key={i} className="text-sm text-red-700">• {a}</div>
+                <div key={i} className="text-sm text-red-700">• {typeof a === "string" ? a : JSON.stringify(a)}</div>
               ))}
             </div>
           )}

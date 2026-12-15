@@ -70,7 +70,10 @@ function AppContent() {
       }));
       setStage("ready");
     }
-    authenticate().catch(() => setStage("error")).finally(() => clearTimeout(timeout));
+    authenticate().catch(() => {
+      window.dispatchEvent(new Event("vetai-login-error"));
+      setStage("error");
+    }).finally(() => clearTimeout(timeout));
     return () => controller.abort();
   }, []);
 
