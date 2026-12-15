@@ -50,3 +50,6 @@
 }
 .site .visit-link{display:block;background:#fff2da;border-radius:18px;padding:20px 24px;font-size:15px;margin-top:18px}
 .site .visit-link span{display:block;font-size:21px;font-weight:700;letter-spacing:-.02em}
+
+.site .languages{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.6rem;color:#355164;margin:20px auto}
+.site .languages a{color:#05685f;text-decoration:underline;text-underline-offset:4px;padding-block:6px}

@@ -1,3 +1,4 @@
+import { discovery, languageLinks } from "./discovery.js";
 import { visit, visitPage } from "./visit.js";
 const origin = "https://andrew32bit.github.io/vetai/";
 const bot = "https://t.me/vetai_app_bot?startapp=src_";
@@ -112,6 +113,7 @@ function content(page, base) {
   return `<div class="site"><header><a class="brand" href="${base}"><img width="35" height="35" src="${base}vetai.png" alt="">VetAI</a>
     <a href="https://t.me/vetai_channel">Канал в Telegram ↗</a></header>
     <main>${article}
+    ${page.slug ? "" : languageLinks(base)}
     <a class="visit-link" href="${base}zametka/?src=${page.tag || "home"}"><span>Составить заметку к приёму у ветеринара ↗</span> Бесплатно · Без регистрации · Печать и PDF</a>
     <p class="note">ИИ может ошибаться. Обсудите результат с ветеринаром. Если питомцу нужна срочная помощь, сразу обратитесь в клинику.</p>
     <h2>${page.slug ? "Читайте также" : "С чего начать"}</h2><nav>${links}</nav>
@@ -139,7 +141,7 @@ export function publicSite() {
       this.emitFile({ type: "asset", fileName: visit.slug + "/index.html",
         source: `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">${head(visit, base)}
         <link rel="stylesheet" href="${base}visit.css"><script defer src="${base}visit.js"></script></head><body style="margin:0">${visitPage(base, bot, origin)}</body></html>` });
-      const paths = ["", visit.slug + "/", ...guides.map(g => g.slug + "/")];
+      const paths = ["", visit.slug + "/", ...discovery(base, origin, bot, file => this.emitFile(file)), ...guides.map(g => g.slug + "/")];
       this.emitFile({ type: "asset", fileName: "sitemap.xml",
         source: `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map(path => `<url><loc>${origin}${path}</loc></url>`).join("")}</urlset>` });
     },
