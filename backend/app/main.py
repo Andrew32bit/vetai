@@ -5,6 +5,7 @@ AI-powered pet health diagnosis: photo analysis, lab results OCR, symptom chat.
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.config import get_settings
 from app.telegram_auth import webhook_secret
@@ -17,6 +18,9 @@ app = FastAPI(
     version=settings.APP_VERSION,
     description="AI-ветеринарный ассистент: диагностика по фото, OCR анализов, чат с ИИ",
 )
+
+# Keep large dashboard and history responses small on mobile connections.
+app.add_middleware(GZipMiddleware, minimum_size=4096, compresslevel=5)
 
 # CORS — разрешаем Telegram Mini App и localhost
 app.add_middleware(
