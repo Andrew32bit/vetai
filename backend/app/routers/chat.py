@@ -360,7 +360,7 @@ async def submit_chat_feedback(
 
 
 @router.get("/debug")
-async def debug_check(admin_key: str = Header("")):
+def debug_check(admin_key: str = Header("")):
     """Temporary debug endpoint to diagnose prod issues."""
     from app.config import verify_admin_key
     if not verify_admin_key(admin_key):
@@ -389,7 +389,7 @@ async def debug_check(admin_key: str = Header("")):
     try:
         from app.config import get_settings
         settings = get_settings()
-        client = Groq(api_key=settings.GROQ_API_KEY)
+        client = Groq(api_key=settings.GROQ_API_KEY, timeout=25, max_retries=0)
         resp = client.chat.completions.create(
             model=settings.GROQ_CHAT_MODEL,
             messages=[{"role": "user", "content": "hi"}],

@@ -130,4 +130,7 @@ async def periodic_backup():
     """Run backup every BACKUP_INTERVAL seconds."""
     while True:
         await asyncio.sleep(BACKUP_INTERVAL)
-        await backup_db()
+        try:
+            await backup_db()
+        except Exception as exc:
+            logger.error("Snapshot failed (%s), retrying next interval", type(exc).__name__)

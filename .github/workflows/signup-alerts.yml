@@ -8,6 +8,10 @@ on:
         description: Register the webhook and send one test to the owner
         type: boolean
         default: false
+      profile:
+        description: Publish and verify the English and Russian bot descriptions
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: vetai-signup-alerts
@@ -24,6 +28,7 @@ jobs:
           BOT_TOKEN: ${{ secrets.VETAI_TELEGRAM_BOT_TOKEN }}
           RELAY_KEY: ${{ secrets.VETAI_SIGNUP_RELAY_KEY }}
           SETUP: ${{ inputs.setup }}
+          PROFILE: ${{ inputs.profile }}
         shell: python
         run: |
           import datetime as dt
@@ -70,9 +75,36 @@ jobs:
               if result['chat']['id'] != admin or not result.get('message_id'):
                   sys.exit('Message not confirmed')
 
-          if os.environ.get('SETUP') == 'true':
+          if os.environ.get('SETUP') == 'true' or os.environ.get('PROFILE') == 'true':
               if telegram('getMe')['username'].lower() != 'vetai_app_bot':
                   sys.exit('Unexpected bot')
+          if os.environ.get('PROFILE') == 'true':
+              ru = (
+                  'VetAI помогает владельцам кошек и собак разобрать анализы, описать симптомы и подготовить вопросы ветеринару.',
+                  '🐾 Что изменилось у вашей кошки или собаки?\n\n'
+                  'Откройте VetAI и выберите вид питомца. Опишите наблюдения в чате, добавьте фото или загрузите анализы в PDF. '
+                  'Попросите ИИ объяснить термины и составить список вопросов к приёму.\n\n'
+                  'В бета-версии доступны 10 бесплатных запросов в день. Уберите личные данные с бланка. '
+                  'ИИ может ошибаться. За диагнозом и лечением обратитесь к ветеринару.'
+              )
+              en = (
+                  'VetAI helps cat and dog owners understand lab reports, describe symptoms and prepare questions for a vet visit.',
+                  '🐾 What changed for your cat or dog?\n\n'
+                  'Open VetAI, choose your pet and describe what you noticed. Add a photo or upload a lab report as a PDF. '
+                  'Ask the AI to explain unfamiliar terms and list questions for your vet.\n\n'
+                  '10 free requests per day during beta. Remove personal details before uploading. '
+                  'AI can make mistakes. See a veterinarian for diagnosis and treatment.'
+              )
+              for lang, (short, full) in [('', en), ('ru', ru), ('en', en)]:
+                  for suffix, field, value in [('Description', 'description', full), ('ShortDescription', 'short_description', short)]:
+                      def lookup():
+                          return telegram('getMy' + suffix, language_code=lang)[field]
+                      if lookup() != value:
+                          telegram('setMy' + suffix, language_code=lang, **{field:value})
+                          if lookup() != value:
+                              sys.exit('Profile verification failed')
+                  print('Verified VetAI profile', lang or 'default')
+          if os.environ.get('SETUP') == 'true':
               url = base + '/webhook'
               current = telegram('getWebhookInfo')['url']
               if current and current != url:

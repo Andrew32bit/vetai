@@ -81,7 +81,7 @@ def _public_base_url() -> str:
 
 async def _ensure_webhook():
     import asyncio
-    while not await asyncio.to_thread(_register_webhook):
+    while not getattr(app.state, 'webhook_registered', False) and not await asyncio.to_thread(_register_webhook):
         await asyncio.sleep(60)
     app.state.webhook_registered = True
 
