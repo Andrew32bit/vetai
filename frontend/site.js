@@ -100,6 +100,7 @@ function content(page, base) {
     <h1>${page.title}</h1><p class="lead">${page.intro}</p>
     ${page.steps.map(([title, text], i) => `<h2>${i+1}. ${title}</h2><p>${text}</p>`).join("")}
     <blockquote><small>Пример</small>${page.example}</blockquote>
+    ${page.tag === "shelter" ? `<p><a href="${base}first-visit.pdf" download><u>Скачать памятку «Из приюта домой» (PDF, 1 страница) ↓</u></a></p>` : ""}
     ${button}</article>` : `
     <section class="hero"><div>
       <small>Для владельцев кошек и собак</small>

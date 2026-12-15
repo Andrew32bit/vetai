@@ -4,7 +4,7 @@ const rows = [...preview.children];
 const copy = document.querySelector("#copy");
 const statusLine = document.querySelector('[role="status"]');
 const source = new URLSearchParams(location.search).get("src");
-if (["kinologika", "iopet", "proanimals", "channel", "share", "video", "home", "guide", "diary", "shelter", "lab", "photo", "chat", "github", "app", "family"].includes(source)) {
+if (["kinologika", "iopet", "proanimals", "channel", "share", "video", "home", "guide", "diary", "shelter", "lab", "photo", "chat", "github", "app", "family", "print", "kotodetki", "fund4dogs"].includes(source)) {
   document.querySelector("#bot").href = "https://t.me/vetai_app_bot?startapp=src_note_" + source;
 }
 
