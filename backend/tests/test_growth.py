@@ -143,6 +143,19 @@ def test_referral_and_analytics_flow():
         assert c.post("/diagnosis/lab-results", files={"file":("x.pdf", b"bad")}).status_code == 422
     assert c.get("/api/v1/users/me").json()["usage_today"] == 0
 
+    from app.services.usage_limiter import increment
+    asyncio.run(increment(300, "chat", provider="groq"))
+    admin = {"admin-key": "test-key"}
+    rows = c.get("/api/v1/users/admin/users", headers=admin).json()["users"]
+    users = {u["telegram_id"]: u for u in rows}
+    assert users[300]["usage_today"] == 1 and users[300]["pets_count"] == 1
+    assert users[300]["source"] == "referral"
+    assert users[100]["usage_today"] == 0 and users[100]["pets_count"] == 0
+    c.headers[h] = signed(12345)
+    assert c.post("/api/v1/users/auth", json={"telegram_id": 12345, "first_name": "demo"}).is_success
+    totals = c.get("/api/v1/users/admin/stats", headers=admin).json()["users"]
+    assert totals["total"] == 4 and totals["excluding_demo"] == 3
+
 
 if __name__ == "__main__":
     test_parse_referrer()

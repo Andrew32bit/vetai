@@ -309,22 +309,25 @@ async def list_users(admin_key: str = Header(...)):
     today = date.today().isoformat()
 
     async with async_session() as session:
-        result = await session.execute(
-            select(User).options(selectinload(User.pets))
+        # Aggregate separately so a user with several pets does not multiply usage.
+        pets = (
+            select(Pet.user_id, func.count(Pet.id).label("total"))
+            .group_by(Pet.user_id).subquery()
         )
-        users = result.scalars().all()
+        usage = (
+            select(UsageLog.user_id, func.count(UsageLog.id).label("total"))
+            .where(func.date(UsageLog.used_at) == today)
+            .group_by(UsageLog.user_id).subquery()
+        )
+        rows = await session.execute(
+            select(User, pets.c.total, usage.c.total)
+            .outerjoin(pets, pets.c.user_id == User.id)
+            .outerjoin(usage, usage.c.user_id == User.id)
+            .order_by(User.id)
+        )
 
         users_list = []
-        for u in users:
-            # Count today's usage
-            usage_result = await session.execute(
-                select(func.count(UsageLog.id)).where(
-                    UsageLog.user_id == u.id,
-                    func.date(UsageLog.used_at) == today,
-                )
-            )
-            usage_today = usage_result.scalar() or 0
-
+        for u, pet_count, usage_today in rows:
             users_list.append({
                 "id": u.id,
                 "telegram_id": u.telegram_id,
@@ -335,8 +338,9 @@ async def list_users(admin_key: str = Header(...)):
                 "login_count": u.login_count,
                 "last_login": u.last_login.isoformat() if u.last_login else None,
                 "daily_limit_override": u.daily_limit_override,
-                "pets_count": len(u.pets),
-                "usage_today": usage_today,
+                "pets_count": pet_count or 0,
+                "usage_today": usage_today or 0,
+                "source": u.source,
             })
 
     return {"users": users_list, "total": len(users_list)}
@@ -409,9 +413,10 @@ async def get_stats(admin_key: str = Header(...)):
 
     async with async_session() as session:
         # Всего пользователей
-        total_users = (await session.execute(
-            select(func.count(User.id))
-        )).scalar() or 0
+        # Keep the original total for dashboards and show the legacy demo separately.
+        total_users, non_demo = (await session.execute(
+            select(func.count(User.id), func.count(User.id).filter(User.telegram_id != 12345))
+        )).one()
 
         # Новые пользователи сегодня
         new_today = (await session.execute(
@@ -476,6 +481,7 @@ async def get_stats(admin_key: str = Header(...)):
     return {
         "users": {
             "total": total_users,
+            "excluding_demo": non_demo,
             "new_today": new_today,
             "active_today": active_today,
         },
